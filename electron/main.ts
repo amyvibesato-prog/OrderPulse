@@ -1,0 +1,634 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from 'electron';
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import path from 'node:path';
+
+interface WindowState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  isMaximized?: boolean;
+}
+
+interface WidgetState {
+  enabled: boolean;
+  x?: number;
+  y?: number;
+  locked: boolean;
+}
+
+interface OrdersConfig {
+  folderPath?: string;
+}
+
+const DEFAULT_ORDERS_FOLDER = 'G:\\Мій диск\\Obsidian\\Work\\Замовлення';
+const ORDER_FILE_REGEX = /^\d{4}-\d{2}-\d{2}\.md$/;
+
+const DEFAULT_WINDOW_STATE: WindowState = {
+  width: 1380,
+  height: 860,
+  isMaximized: false,
+};
+
+const WIDGET_WIDTH = 548;
+const WIDGET_HEIGHT = 280;
+
+const DEFAULT_WIDGET_STATE: WidgetState = {
+  enabled: true,
+  locked: false,
+};
+
+let mainWindow: BrowserWindow | null = null;
+let widgetWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
+
+let activeFolderPath: string = DEFAULT_ORDERS_FOLDER;
+let activeWatcher: fsSync.FSWatcher | null = null;
+let watchDebounceTimer: NodeJS.Timeout | null = null;
+
+function getIconPath(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.join(__dirname, '..', 'build', 'icon.ico');
+}
+
+function getWindowStatePath(): string {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function getWidgetStatePath(): string {
+  return path.join(app.getPath('userData'), 'widget-state.json');
+}
+
+function getOrdersConfigPath(): string {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function isRectVisibleOnAnyDisplay(x: number, y: number, width: number, height: number): boolean {
+  const displays = screen.getAllDisplays();
+  return displays.some((d) => {
+    const area = d.workArea;
+    return (
+      x < area.x + area.width - 80 &&
+      x + width > area.x + 80 &&
+      y < area.y + area.height - 60 &&
+      y + height > area.y + 40
+    );
+  });
+}
+
+function loadWindowState(): WindowState {
+  try {
+    const raw = fsSync.readFileSync(getWindowStatePath(), 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<WindowState>;
+    const width =
+      typeof parsed.width === 'number' && parsed.width >= 1024
+        ? parsed.width
+        : DEFAULT_WINDOW_STATE.width;
+    const height =
+      typeof parsed.height === 'number' && parsed.height >= 640
+        ? parsed.height
+        : DEFAULT_WINDOW_STATE.height;
+
+    let x = typeof parsed.x === 'number' ? parsed.x : undefined;
+    let y = typeof parsed.y === 'number' ? parsed.y : undefined;
+    if (x !== undefined && y !== undefined && !isRectVisibleOnAnyDisplay(x, y, width, height)) {
+      x = undefined;
+      y = undefined;
+    }
+
+    return {
+      x,
+      y,
+      width,
+      height,
+      isMaximized: Boolean(parsed.isMaximized),
+    };
+  } catch {
+    return { ...DEFAULT_WINDOW_STATE };
+  }
+}
+
+function saveWindowState(win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  const isMaximized = win.isMaximized();
+  const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
+  const state: WindowState = {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    isMaximized,
+  };
+  try {
+    fsSync.writeFileSync(getWindowStatePath(), JSON.stringify(state, null, 2), 'utf-8');
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function loadWidgetState(): WidgetState {
+  try {
+    const raw = fsSync.readFileSync(getWidgetStatePath(), 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<WidgetState>;
+    let x = typeof parsed.x === 'number' ? parsed.x : undefined;
+    let y = typeof parsed.y === 'number' ? parsed.y : undefined;
+    if (
+      x !== undefined &&
+      y !== undefined &&
+      !isRectVisibleOnAnyDisplay(x, y, WIDGET_WIDTH, WIDGET_HEIGHT)
+    ) {
+      x = undefined;
+      y = undefined;
+    }
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_WIDGET_STATE.enabled,
+      x,
+      y,
+      locked: Boolean(parsed.locked),
+    };
+  } catch {
+    return { ...DEFAULT_WIDGET_STATE };
+  }
+}
+
+function saveWidgetState(): void {
+  try {
+    fsSync.writeFileSync(getWidgetStatePath(), JSON.stringify(widgetState, null, 2), 'utf-8');
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function loadSavedFolderPath(): string {
+  try {
+    const raw = fsSync.readFileSync(getOrdersConfigPath(), 'utf-8');
+    const parsed = JSON.parse(raw) as OrdersConfig;
+    if (typeof parsed.folderPath === 'string' && parsed.folderPath.trim()) {
+      return parsed.folderPath.trim();
+    }
+  } catch {
+    // No saved config yet
+  }
+  return DEFAULT_ORDERS_FOLDER;
+}
+
+function saveFolderPath(folderPath: string): void {
+  try {
+    fsSync.writeFileSync(
+      getOrdersConfigPath(),
+      JSON.stringify({ folderPath }, null, 2),
+      'utf-8'
+    );
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function broadcastOrdersChanged(): void {
+  for (const win of [mainWindow, widgetWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('orders:changed');
+    }
+  }
+}
+
+function stopWatcher(): void {
+  if (watchDebounceTimer) {
+    clearTimeout(watchDebounceTimer);
+    watchDebounceTimer = null;
+  }
+  if (activeWatcher) {
+    try {
+      activeWatcher.close();
+    } catch {
+      // Ignore
+    }
+    activeWatcher = null;
+  }
+}
+
+function startWatcher(folderPath: string): void {
+  stopWatcher();
+  if (!fsSync.existsSync(folderPath)) return;
+
+  try {
+    activeWatcher = fsSync.watch(folderPath, { recursive: false }, (_eventType, filename) => {
+      if (!filename) return;
+      const name = String(filename).trim();
+      if (!ORDER_FILE_REGEX.test(name)) return;
+
+      if (watchDebounceTimer) {
+        clearTimeout(watchDebounceTimer);
+      }
+      watchDebounceTimer = setTimeout(() => {
+        watchDebounceTimer = null;
+        broadcastOrdersChanged();
+      }, 400);
+    });
+  } catch {
+    // Ignore watcher errors on unsupported drives
+  }
+}
+
+async function readAllOrderFiles(
+  folderPath: string
+): Promise<Array<{ fileName: string; content: string }>> {
+  if (!fsSync.existsSync(folderPath)) {
+    return [];
+  }
+
+  let entries: fsSync.Dirent[];
+  try {
+    entries = await fs.readdir(folderPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const results: Array<{ fileName: string; content: string }> = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !ORDER_FILE_REGEX.test(entry.name)) continue;
+    try {
+      const content = await fs.readFile(path.join(folderPath, entry.name), 'utf-8');
+      results.push({ fileName: entry.name, content });
+    } catch {
+      // Skip unreadable file
+    }
+  }
+
+  return results;
+}
+
+function getCurrentWidgetPublicState(): { visible: boolean; locked: boolean } {
+  const visible = Boolean(widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible());
+  return { visible, locked: widgetState.locked };
+}
+
+function broadcastWidgetState(): void {
+  const payload = getCurrentWidgetPublicState();
+  for (const win of [mainWindow, widgetWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('widget:state-changed', payload);
+    }
+  }
+  updateTrayMenu();
+}
+
+function loadAppUrl(win: BrowserWindow, hash?: string): void {
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    void win.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
+  } else {
+    const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+    void win.loadFile(indexPath, hash ? { hash } : undefined);
+  }
+}
+
+function createMainWindow(): BrowserWindow {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return mainWindow;
+  }
+
+  const state = loadWindowState();
+  const iconPath = getIconPath();
+
+  const win = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+    minWidth: 1024,
+    minHeight: 640,
+    frame: false,
+    backgroundColor: '#050505',
+    autoHideMenuBar: true,
+    show: false,
+    icon: fsSync.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  mainWindow = win;
+
+  win.once('ready-to-show', () => {
+    if (state.isMaximized) {
+      win.maximize();
+    }
+    win.show();
+  });
+
+  win.on('close', (event) => {
+    saveWindowState(win);
+    // Keep app alive in tray while widget or background watcher runs
+    if (!isQuitting && tray) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
+
+  loadAppUrl(win);
+  return win;
+}
+
+function createWidgetWindow(): BrowserWindow {
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.showInactive();
+    widgetState.enabled = true;
+    saveWidgetState();
+    broadcastWidgetState();
+    return widgetWindow;
+  }
+
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+  const defaultX = primaryWorkArea.x + primaryWorkArea.width - WIDGET_WIDTH - 24;
+  const defaultY = primaryWorkArea.y + primaryWorkArea.height - WIDGET_HEIGHT - 24;
+
+  const x = typeof widgetState.x === 'number' ? widgetState.x : defaultX;
+  const y = typeof widgetState.y === 'number' ? widgetState.y : defaultY;
+
+  const win = new BrowserWindow({
+    x,
+    y,
+    width: WIDGET_WIDTH,
+    height: WIDGET_HEIGHT,
+    title: '',
+    resizable: false,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    autoHideMenuBar: true,
+    backgroundColor: '#0E1014',
+    skipTaskbar: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  win.setMenu(null);
+  win.setMenuBarVisibility(false);
+
+  widgetWindow = win;
+  widgetState.enabled = true;
+  saveWidgetState();
+
+  win.once('ready-to-show', () => {
+    win.showInactive();
+    broadcastWidgetState();
+  });
+
+  win.on('moved', () => {
+    if (win.isDestroyed()) return;
+    const [wx, wy] = win.getPosition();
+    widgetState.x = wx;
+    widgetState.y = wy;
+    saveWidgetState();
+  });
+
+  win.on('closed', () => {
+    if (widgetWindow === win) {
+      widgetWindow = null;
+    }
+    broadcastWidgetState();
+  });
+
+  loadAppUrl(win, 'widget');
+  return win;
+}
+
+function closeWidgetWindow(): void {
+  widgetState.enabled = false;
+  saveWidgetState();
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.close();
+  }
+  broadcastWidgetState();
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return;
+  const isWidgetVisible = Boolean(
+    widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible()
+  );
+
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: 'Відкрити OrderPulse',
+      click: () => {
+        createMainWindow();
+      },
+    },
+    {
+      label: 'Віджет на робочому столі',
+      type: 'checkbox',
+      checked: isWidgetVisible,
+      click: () => {
+        if (isWidgetVisible) {
+          closeWidgetWindow();
+        } else {
+          createWidgetWindow();
+        }
+      },
+    },
+    {
+      label: 'Закріпити позицію віджета',
+      type: 'checkbox',
+      checked: widgetState.locked,
+      click: () => {
+        widgetState.locked = !widgetState.locked;
+        saveWidgetState();
+        broadcastWidgetState();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Вихід',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+
+  tray.setContextMenu(contextMenu);
+}
+
+function createTray(): void {
+  const iconPath = getIconPath();
+  if (!fsSync.existsSync(iconPath)) return;
+  tray = new Tray(iconPath);
+  tray.setToolTip('OrderPulse');
+  tray.on('double-click', () => {
+    createMainWindow();
+  });
+  updateTrayMenu();
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.on('window:minimize', () => {
+    mainWindow?.minimize();
+  });
+
+  ipcMain.on('window:toggle-maximize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  });
+
+  ipcMain.on('window:close', () => {
+    mainWindow?.close();
+  });
+
+  ipcMain.handle('orders:get-config', () => {
+    return {
+      folderPath: activeFolderPath,
+      folderName: path.basename(activeFolderPath) || activeFolderPath,
+      exists: fsSync.existsSync(activeFolderPath),
+    };
+  });
+
+  ipcMain.handle('orders:pick-folder', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Обрати папку Obsidian «Замовлення»',
+      defaultPath: fsSync.existsSync(activeFolderPath) ? activeFolderPath : undefined,
+      properties: ['openDirectory'],
+    };
+    const res = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts);
+
+    if (res.canceled || res.filePaths.length === 0) return null;
+
+    const picked = res.filePaths[0];
+    activeFolderPath = picked;
+    saveFolderPath(picked);
+    startWatcher(picked);
+    broadcastOrdersChanged();
+
+    return {
+      folderPath: picked,
+      folderName: path.basename(picked) || picked,
+    };
+  });
+
+  ipcMain.handle('orders:read-all', async () => {
+    return readAllOrderFiles(activeFolderPath);
+  });
+
+  ipcMain.handle('orders:open-path', async (_event, targetPath: string) => {
+    const cleaned = typeof targetPath === 'string' ? targetPath.trim() : '';
+    if (!cleaned) {
+      return { ok: false, error: 'Шлях порожній.' };
+    }
+    try {
+      if (!fsSync.existsSync(cleaned)) {
+        return { ok: false, error: 'Папка або мережевий шлях недоступні.' };
+      }
+      const errMsg = await shell.openPath(cleaned);
+      if (errMsg) {
+        return { ok: false, error: errMsg };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Не вдалося відкрити папку.',
+      };
+    }
+  });
+
+  ipcMain.handle('widget:get-state', () => {
+    return getCurrentWidgetPublicState();
+  });
+
+  ipcMain.handle('widget:toggle', () => {
+    const isVisible = Boolean(
+      widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible()
+    );
+    if (isVisible) {
+      closeWidgetWindow();
+    } else {
+      createWidgetWindow();
+    }
+    return getCurrentWidgetPublicState();
+  });
+
+  ipcMain.handle('widget:set-locked', (_event, locked: boolean) => {
+    widgetState.locked = Boolean(locked);
+    saveWidgetState();
+    broadcastWidgetState();
+    return getCurrentWidgetPublicState();
+  });
+
+  ipcMain.on('widget:close', () => {
+    closeWidgetWindow();
+  });
+
+  ipcMain.on('widget:open-main', () => {
+    createMainWindow();
+  });
+}
+
+const singleInstanceLock = app.requestSingleInstanceLock();
+if (!singleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    createMainWindow();
+  });
+
+  app.whenReady().then(() => {
+    activeFolderPath = loadSavedFolderPath();
+    widgetState = loadWidgetState();
+
+    registerIpcHandlers();
+    createTray();
+    startWatcher(activeFolderPath);
+
+    createMainWindow();
+    if (widgetState.enabled) {
+      createWidgetWindow();
+    }
+
+    app.on('activate', () => {
+      createMainWindow();
+    });
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    stopWatcher();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}

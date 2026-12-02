@@ -11,6 +11,7 @@ import {
   FileSystemSourceAdapter,
   type OrdersSourceAdapter,
 } from './storage/OrdersSourceAdapter';
+import { getDesktopApi, NativeFsAdapter } from './storage/NativeFsAdapter';
 import type {
   CountMode,
   DayRecord,
@@ -36,16 +37,18 @@ export default function App() {
     detectWidgetMode()
   );
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
+  const nativeAdapterRef = useRef<NativeFsAdapter>(new NativeFsAdapter());
+  const desktopApi = getDesktopApi();
 
-  const [activeAdapter, setActiveAdapter] = useState<OrdersSourceAdapter>(
-    () => fsAdapterRef.current
+  const [activeAdapter, setActiveAdapter] = useState<OrdersSourceAdapter>(() =>
+    desktopApi ? nativeAdapterRef.current : fsAdapterRef.current
   );
   const [days, setDays] = useState<DayRecord[]>([]);
   const [sourceLabel, setSourceLabel] = useState<string>(() =>
-    fsAdapterRef.current.getSourceLabel()
+    desktopApi ? nativeAdapterRef.current.getSourceLabel() : fsAdapterRef.current.getSourceLabel()
   );
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('—');
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(desktopApi));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [period, setPeriod] = useState<PeriodWindow>('month');
@@ -83,18 +86,27 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!desktopApi) return;
+    void loadFromAdapter(nativeAdapterRef.current, false);
+    const unsub = desktopApi.onOrdersChanged(() => {
+      void loadFromAdapter(nativeAdapterRef.current, true);
+    });
+    return unsub;
+  }, [desktopApi, loadFromAdapter]);
+
   const handlePickFolder = useCallback(async () => {
     setErrorMsg(null);
     try {
-      const picked = await fsAdapterRef.current.pickFolder();
+      const targetAdapter = desktopApi ? nativeAdapterRef.current : fsAdapterRef.current;
+      const picked = await targetAdapter.pickFolder();
       if (!picked) return;
 
-      const fsAdapter = fsAdapterRef.current;
-      setActiveAdapter(fsAdapter);
+      setActiveAdapter(targetAdapter);
       setSelectedBucketKey(null);
       setFocusedDayDate(null);
       setShowDefectsOnly(false);
-      await loadFromAdapter(fsAdapter, true);
+      await loadFromAdapter(targetAdapter, true);
     } catch (err) {
       const detail =
         err instanceof Error && err.message
@@ -102,7 +114,18 @@ export default function App() {
           : 'Помилка доступу до обраної папки.';
       setErrorMsg(detail);
     }
-  }, [loadFromAdapter]);
+  }, [desktopApi, loadFromAdapter]);
+
+  const handleOpenNetworkPath = useCallback(
+    async (networkPath: string) => {
+      if (!desktopApi) return;
+      const res = await desktopApi.openNetworkPath(networkPath);
+      if (!res.ok) {
+        addToast(res.error || 'Не вдалося відкрити папку');
+      }
+    },
+    [addToast, desktopApi]
+  );
 
   const handleRefresh = useCallback(async () => {
     if (activeAdapter.getSourceLabel() === 'Папку не обрано') {
@@ -176,9 +199,13 @@ export default function App() {
   }, []);
 
   const handleOpenWidget = useCallback(() => {
+    if (desktopApi) {
+      void desktopApi.toggleWidget();
+      return;
+    }
     window.location.hash = '#widget';
     setIsWidgetMode(true);
-  }, []);
+  }, [desktopApi]);
 
   const handleExitWidget = useCallback(() => {
     const url = new URL(window.location.href);
@@ -274,6 +301,7 @@ export default function App() {
             onClearBucket={() => setSelectedBucketKey(null)}
             onClearDefects={() => setShowDefectsOnly(false)}
             onPickFolder={handlePickFolder}
+            onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
             onCopySuccess={addToast}
           />
         </div>

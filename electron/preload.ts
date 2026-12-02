@@ -1,0 +1,49 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { OrderPulseDesktopApi, WidgetPublicState } from '../src/types/desktopBridge';
+
+const electronAPI: OrderPulseDesktopApi = {
+  isDesktopApp: true,
+
+  minimize: () => {
+    ipcRenderer.send('window:minimize');
+  },
+  maximize: () => {
+    ipcRenderer.send('window:toggle-maximize');
+  },
+  close: () => {
+    ipcRenderer.send('window:close');
+  },
+
+  getOrdersConfig: () => ipcRenderer.invoke('orders:get-config'),
+  pickOrdersFolder: () => ipcRenderer.invoke('orders:pick-folder'),
+  readAllOrderFiles: () => ipcRenderer.invoke('orders:read-all'),
+  onOrdersChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('orders:changed', listener);
+    return () => {
+      ipcRenderer.removeListener('orders:changed', listener);
+    };
+  },
+  openNetworkPath: (targetPath: string) => ipcRenderer.invoke('orders:open-path', targetPath),
+
+  getWidgetState: () => ipcRenderer.invoke('widget:get-state'),
+  toggleWidget: () => ipcRenderer.invoke('widget:toggle'),
+  setWidgetLocked: (locked: boolean) => ipcRenderer.invoke('widget:set-locked', locked),
+  closeWidget: () => {
+    ipcRenderer.send('widget:close');
+  },
+  openMainWindow: () => {
+    ipcRenderer.send('widget:open-main');
+  },
+  onWidgetStateChanged: (callback: (state: WidgetPublicState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: WidgetPublicState) => {
+      callback(state);
+    };
+    ipcRenderer.on('widget:state-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('widget:state-changed', listener);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld('electronAPI', electronAPI);

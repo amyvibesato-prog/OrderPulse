@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Folder, Lock, Unlock, X } from 'lucide-react';
 import type { CountMode, DayRecord } from '../types/orders';
 import { buildAnalytics } from '../utils/analytics';
@@ -7,6 +7,8 @@ import { ProductivityChart } from './ProductivityChart';
 type WidgetPeriod = 'week' | 'month' | 'quarter';
 
 interface WidgetElectronApi {
+  getWidgetState?: () => Promise<{ visible: boolean; locked: boolean }>;
+  onWidgetStateChanged?: (cb: (state: { visible: boolean; locked: boolean }) => void) => () => void;
   setWidgetLocked?: (locked: boolean) => void;
   openMainWindow?: () => void;
   closeWidget?: () => void;
@@ -46,6 +48,22 @@ export function DesktopWidgetView({
   );
 
   const electronApi = (window as ElectronAwareWindow).electronAPI;
+
+  useEffect(() => {
+    let mounted = true;
+    void electronApi?.getWidgetState?.().then((state) => {
+      if (mounted && state) {
+        setIsLocked(state.locked);
+      }
+    });
+    const unsub = electronApi?.onWidgetStateChanged?.((state) => {
+      setIsLocked(state.locked);
+    });
+    return () => {
+      mounted = false;
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [electronApi]);
 
   const handleToggleLock = () => {
     setIsLocked((prev) => {
