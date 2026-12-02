@@ -81,6 +81,7 @@ interface ParsedEntryHeader {
   client: string;
   time: string | null;
   rawTitle: string;
+  hasValidOrderNumber: boolean;
 }
 
 export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
@@ -104,6 +105,33 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
       client: fullUnderscoreMatch[3].trim(),
       time,
       rawTitle: cleaned,
+      hasValidOrderNumber: true,
+    };
+  }
+
+  // Format 1b: СТП_1_8244_Бір енд блюз Сет / СТР_1_7744_Кирилюк (prefix_subIndex_orderNumber_client)
+  const prefixedFullMatch = work.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ]+)_(\d+)_(\d+)_(.+)$/);
+  if (prefixedFullMatch) {
+    return {
+      orderNumber: `${prefixedFullMatch[1]}_${prefixedFullMatch[3]}`,
+      subIndex: prefixedFullMatch[2],
+      client: prefixedFullMatch[4].trim(),
+      time,
+      rawTitle: cleaned,
+      hasValidOrderNumber: true,
+    };
+  }
+
+  // Format 1c: СТП_8244_Клієнт (prefix_orderNumber_client)
+  const prefixedShortMatch = work.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ]+)_(\d+)_(.+)$/);
+  if (prefixedShortMatch) {
+    return {
+      orderNumber: `${prefixedShortMatch[1]}_${prefixedShortMatch[2]}`,
+      subIndex: null,
+      client: prefixedShortMatch[3].trim(),
+      time,
+      rawTitle: cleaned,
+      hasValidOrderNumber: true,
     };
   }
 
@@ -116,6 +144,7 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
       client: '',
       time,
       rawTitle: cleaned,
+      hasValidOrderNumber: true,
     };
   }
 
@@ -128,6 +157,7 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
       client: legacyUnderscoreMatch[2].trim(),
       time,
       rawTitle: cleaned,
+      hasValidOrderNumber: true,
     };
   }
 
@@ -140,6 +170,7 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
       client: legacySpaceMatch[2].trim(),
       time,
       rawTitle: cleaned,
+      hasValidOrderNumber: true,
     };
   }
 
@@ -152,6 +183,7 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
       client: '',
       time,
       rawTitle: cleaned,
+      hasValidOrderNumber: true,
     };
   }
 
@@ -161,6 +193,7 @@ export function parseOrderEntryHeader(rawHeader: string): ParsedEntryHeader {
     client: '',
     time,
     rawTitle: cleaned,
+    hasValidOrderNumber: /^\d+/.test(work),
   };
 }
 
@@ -291,7 +324,7 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
       }
 
       const parsed = parseOrderEntryHeader(entryTitle);
-      if (!/^\d+/.test(parsed.orderNumber)) {
+      if (!parsed.hasValidOrderNumber) {
         pushWarning(
           lineNumber,
           'Запис не починається з числового номера замовлення',
