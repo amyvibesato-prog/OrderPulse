@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { HeaderBar } from './components/HeaderBar';
 import { KpiRow } from './components/KpiRow';
@@ -8,7 +8,6 @@ import { TitleBar } from './components/TitleBar';
 import { ToastContainer } from './components/ToastContainer';
 import {
   FileSystemSourceAdapter,
-  SampleSourceAdapter,
   type OrdersSourceAdapter,
 } from './storage/OrdersSourceAdapter';
 import type {
@@ -27,24 +26,25 @@ function formatTimeHm(date: Date): string {
 }
 
 export default function App() {
-  const sampleAdapterRef = useRef<OrdersSourceAdapter>(new SampleSourceAdapter());
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
 
   const [activeAdapter, setActiveAdapter] = useState<OrdersSourceAdapter>(
-    () => sampleAdapterRef.current
+    () => fsAdapterRef.current
   );
   const [days, setDays] = useState<DayRecord[]>([]);
   const [sourceLabel, setSourceLabel] = useState<string>(() =>
-    sampleAdapterRef.current.getSourceLabel()
+    fsAdapterRef.current.getSourceLabel()
   );
-  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('щойно');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('—');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [period, setPeriod] = useState<PeriodWindow>('month');
   const [countMode, setCountMode] = useState<CountMode>('positions');
   const [listScope, setListScope] = useState<ListScope>('period');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [focusedDayDate, setFocusedDayDate] = useState<string | null>(null);
+  const [showDefectsOnly, setShowDefectsOnly] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const addToast = useCallback((text: string) => {
@@ -74,10 +74,6 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    void loadFromAdapter(sampleAdapterRef.current, false);
-  }, [loadFromAdapter]);
-
   const handlePickFolder = useCallback(async () => {
     setErrorMsg(null);
     try {
@@ -87,6 +83,8 @@ export default function App() {
       const fsAdapter = fsAdapterRef.current;
       setActiveAdapter(fsAdapter);
       setSelectedBucketKey(null);
+      setFocusedDayDate(null);
+      setShowDefectsOnly(false);
       await loadFromAdapter(fsAdapter, true);
     } catch (err) {
       const detail =
@@ -98,17 +96,27 @@ export default function App() {
   }, [loadFromAdapter]);
 
   const handleRefresh = useCallback(async () => {
+    if (activeAdapter.getSourceLabel() === 'Папку не обрано') {
+      await handlePickFolder();
+      return;
+    }
     await loadFromAdapter(activeAdapter, true);
-  }, [activeAdapter, loadFromAdapter]);
+  }, [activeAdapter, handlePickFolder, loadFromAdapter]);
 
   const handlePeriodChange = useCallback((nextPeriod: PeriodWindow) => {
     setPeriod(nextPeriod);
     setSelectedBucketKey(null);
+    setFocusedDayDate(null);
   }, []);
 
   const analytics = useMemo(
-    () => buildAnalytics(days, period, countMode),
-    [days, period, countMode]
+    () => buildAnalytics(days, period, countMode, focusedDayDate),
+    [days, period, countMode, focusedDayDate]
+  );
+
+  const parseWarnings = useMemo(
+    () => days.flatMap((day) => day.warnings),
+    [days]
   );
 
   const selectedBucket = useMemo(() => {
@@ -121,6 +129,22 @@ export default function App() {
     if (key !== null) {
       setListScope('period');
     }
+  }, []);
+
+  const handleDrillDownDay = useCallback((isoDate: string) => {
+    setFocusedDayDate(isoDate);
+    setPeriod('day');
+    setSelectedBucketKey(null);
+    setListScope('period');
+  }, []);
+
+  const handleClearFocusedDay = useCallback(() => {
+    setFocusedDayDate(null);
+    setSelectedBucketKey(null);
+  }, []);
+
+  const handleToggleDefects = useCallback(() => {
+    setShowDefectsOnly((prev) => !prev);
   }, []);
 
   const handleScopeChange = useCallback((scope: ListScope) => {
@@ -141,6 +165,7 @@ export default function App() {
           lastUpdatedLabel={lastUpdatedLabel}
           period={period}
           countMode={countMode}
+          warnings={parseWarnings}
           isLoading={isLoading}
           onPickFolder={handlePickFolder}
           onRefresh={handleRefresh}
@@ -167,7 +192,13 @@ export default function App() {
           </div>
         )}
 
-        <KpiRow kpi={analytics.kpi} period={period} isLoading={isLoading} />
+        <KpiRow
+          kpi={analytics.kpi}
+          period={period}
+          isLoading={isLoading}
+          showDefectsOnly={showDefectsOnly}
+          onToggleDefects={handleToggleDefects}
+        />
 
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           <ProductivityChart
@@ -175,9 +206,14 @@ export default function App() {
             subtitleRange={analytics.kpi.subtitleRange}
             period={period}
             selectedBucketKey={selectedBucketKey}
+            focusedDayDate={focusedDayDate}
+            avgPerWorkingDay={analytics.kpi.avgPerWorkingDay}
             hasMissingTimestamps={analytics.hasMissingTimestamps}
+            hasData={days.length > 0}
             isLoading={isLoading}
             onSelectBucket={handleSelectBucket}
+            onDrillDownDay={handleDrillDownDay}
+            onClearFocusedDay={handleClearFocusedDay}
           />
 
           <OrdersListPanel
@@ -187,9 +223,12 @@ export default function App() {
             countMode={countMode}
             listScope={listScope}
             selectedBucket={selectedBucket}
+            showDefectsOnly={showDefectsOnly}
             isLoading={isLoading}
             onScopeChange={handleScopeChange}
             onClearBucket={() => setSelectedBucketKey(null)}
+            onClearDefects={() => setShowDefectsOnly(false)}
+            onPickFolder={handlePickFolder}
             onCopySuccess={addToast}
           />
         </div>

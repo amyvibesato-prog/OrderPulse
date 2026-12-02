@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Folder, Search, X } from 'lucide-react';
 import type {
   ChartBucket,
   CountMode,
@@ -21,9 +21,12 @@ interface OrdersListPanelProps {
   countMode: CountMode;
   listScope: ListScope;
   selectedBucket: ChartBucket | null;
+  showDefectsOnly: boolean;
   isLoading: boolean;
   onScopeChange: (scope: ListScope) => void;
   onClearBucket: () => void;
+  onClearDefects: () => void;
+  onPickFolder: () => void;
   onCopySuccess: (message: string) => void;
 }
 
@@ -121,9 +124,12 @@ export function OrdersListPanel({
   countMode,
   listScope,
   selectedBucket,
+  showDefectsOnly,
   isLoading,
   onScopeChange,
   onClearBucket,
+  onClearDefects,
+  onPickFolder,
   onCopySuccess,
 }: OrdersListPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -148,7 +154,7 @@ export function OrdersListPanel({
   // Reset pagination when filters/scope change
   useEffect(() => {
     setRowLimit(INITIAL_ROW_LIMIT);
-  }, [searchQuery, listScope, countMode, selectedBucket, periodDays]);
+  }, [searchQuery, listScope, countMode, selectedBucket, periodDays, showDefectsOnly]);
 
   const trimmedQuery = searchQuery.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
@@ -165,20 +171,29 @@ export function OrdersListPanel({
 
   const totalInScopeCount = useMemo(() => {
     return scopedDays.reduce((sum, day) => {
+      const sourceEntries = showDefectsOnly ? day.defects : day.orders;
       if (selectedBucket?.hour !== undefined) {
-        const hourOrders = day.orders.filter(
+        const hourEntries = sourceEntries.filter(
           (o) => o.time && Number(o.time.split(':')[0]) === selectedBucket.hour
         );
         return (
           sum +
           (countMode === 'positions'
-            ? hourOrders.length
-            : new Set(hourOrders.map((o) => o.orderNumber)).size)
+            ? hourEntries.length
+            : new Set(hourEntries.map((o) => o.orderNumber)).size)
+        );
+      }
+      if (showDefectsOnly) {
+        return (
+          sum +
+          (countMode === 'positions'
+            ? sourceEntries.length
+            : new Set(sourceEntries.map((o) => o.orderNumber)).size)
         );
       }
       return sum + (countMode === 'positions' ? day.positionCount : day.uniqueOrderCount);
     }, 0);
-  }, [scopedDays, selectedBucket, countMode]);
+  }, [scopedDays, selectedBucket, countMode, showDefectsOnly]);
 
   const { daySections, filteredCount, totalRenderedRows } = useMemo(() => {
     const sections: DaySection[] = [];
@@ -186,7 +201,7 @@ export function OrdersListPanel({
     let totalRows = 0;
 
     for (const day of scopedDays) {
-      let dayOrders = day.orders;
+      let dayOrders = showDefectsOnly ? day.defects : day.orders;
 
       // Narrow to hour if a day-view hour bucket is pinned
       if (selectedBucket?.hour !== undefined) {
@@ -282,7 +297,7 @@ export function OrdersListPanel({
       filteredCount: matchedCount,
       totalRenderedRows: totalRows,
     };
-  }, [scopedDays, selectedBucket, normalizedQuery, countMode, referenceEndDate]);
+  }, [scopedDays, selectedBucket, normalizedQuery, countMode, referenceEndDate, showDefectsOnly]);
 
   // Apply incremental pagination cap across sections to preserve 60fps on 1,000+ entries
   const { visibleSections, hasMoreRows, remainingRows } = useMemo(() => {
@@ -389,6 +404,18 @@ export function OrdersListPanel({
             {countBadgeText}
           </span>
 
+          {showDefectsOnly && (
+            <button
+              type="button"
+              onClick={onClearDefects}
+              title="Скинути фільтр браку"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[rgba(217,119,6,0.14)] border border-[rgba(217,119,6,0.4)] text-[11.5px] font-medium text-[#FBBF24] hover:bg-[rgba(217,119,6,0.22)] transition-colors duration-150"
+            >
+              <span>Брак</span>
+              <X className="w-3 h-3 text-[#FBBF24]" />
+            </button>
+          )}
+
           {pinnedChipLabel && (
             <button
               type="button"
@@ -481,7 +508,24 @@ export function OrdersListPanel({
           </div>
         ) : visibleSections.length === 0 ? (
           <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4">
-            {trimmedQuery ? (
+            {allDays.length === 0 ? (
+              <>
+                <p className="text-[13px] font-medium text-[#D4D4D8] max-w-[320px] leading-snug">
+                  Оберіть папку Obsidian «Замовлення» для завантаження статистики
+                </p>
+                <p className="mt-1 text-[12px] text-[#6B7280] max-w-[320px]">
+                  Файли щоденних нотаток формату YYYY-MM-DD.md читаються лише для перегляду.
+                </p>
+                <button
+                  type="button"
+                  onClick={onPickFolder}
+                  className="mt-3.5 inline-flex items-center gap-2 px-3.5 py-2 rounded-[8px] text-[12.5px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                >
+                  <Folder className="w-3.5 h-3.5 text-[#06B6D4]" />
+                  <span>Обрати папку Замовлення</span>
+                </button>
+              </>
+            ) : trimmedQuery ? (
               <>
                 <p className="text-[13px] font-medium text-[#8E95A5]">
                   Нічого не знайдено за запитом «{trimmedQuery}»
@@ -499,17 +543,30 @@ export function OrdersListPanel({
             ) : (
               <>
                 <p className="text-[13px] font-medium text-[#8E95A5]">
-                  За вибраний період закритих замовлень немає
+                  {showDefectsOnly
+                    ? 'За вибраний період записів браку немає'
+                    : 'За вибраний період закритих замовлень немає'}
                 </p>
-                {selectedBucket && (
-                  <button
-                    type="button"
-                    onClick={onClearBucket}
-                    className="mt-2.5 px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#1E212B] text-[#D4D4D8] hover:text-[#F4F4F5] transition-colors"
-                  >
-                    Показати весь період
-                  </button>
-                )}
+                <div className="mt-2.5 flex items-center gap-2 flex-wrap justify-center">
+                  {showDefectsOnly && (
+                    <button
+                      type="button"
+                      onClick={onClearDefects}
+                      className="px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[rgba(217,119,6,0.14)] border border-[rgba(217,119,6,0.4)] text-[#FBBF24] hover:bg-[rgba(217,119,6,0.22)] transition-colors"
+                    >
+                      Показати закриті замовлення
+                    </button>
+                  )}
+                  {selectedBucket && (
+                    <button
+                      type="button"
+                      onClick={onClearBucket}
+                      className="px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#1E212B] text-[#D4D4D8] hover:text-[#F4F4F5] transition-colors"
+                    >
+                      Показати весь період
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -550,7 +607,13 @@ export function OrdersListPanel({
                           key={row.key}
                           className="flex items-center gap-3 py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150"
                         >
-                          <span className="font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] bg-[rgba(6,182,212,0.08)] border border-[rgba(6,182,212,0.22)] text-[#E4E4E7] shrink-0">
+                          <span
+                            className={`font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] border shrink-0 ${
+                              showDefectsOnly
+                                ? 'bg-[rgba(217,119,6,0.12)] border-[rgba(217,119,6,0.35)] text-[#FBBF24]'
+                                : 'bg-[rgba(6,182,212,0.08)] border-[rgba(6,182,212,0.22)] text-[#E4E4E7]'
+                            }`}
+                          >
                             <HighlightText text={badgeLabel} query={trimmedQuery} />
                           </span>
 
@@ -631,7 +694,13 @@ export function OrdersListPanel({
                             )}
                           </span>
 
-                          <span className="font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] bg-[rgba(6,182,212,0.12)] border border-[rgba(6,182,212,0.3)] text-[#F4F4F5] shrink-0">
+                          <span
+                            className={`font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] border shrink-0 ${
+                              showDefectsOnly
+                                ? 'bg-[rgba(217,119,6,0.14)] border-[rgba(217,119,6,0.4)] text-[#FBBF24]'
+                                : 'bg-[rgba(6,182,212,0.12)] border-[rgba(6,182,212,0.3)] text-[#F4F4F5]'
+                            }`}
+                          >
                             <HighlightText
                               text={row.badgeLabel}
                               query={trimmedQuery}

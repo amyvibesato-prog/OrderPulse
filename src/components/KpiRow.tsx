@@ -6,9 +6,17 @@ interface KpiRowProps {
   kpi: KpiMetrics;
   period: PeriodWindow;
   isLoading: boolean;
+  showDefectsOnly: boolean;
+  onToggleDefects: () => void;
 }
 
-export function KpiRow({ kpi, period, isLoading }: KpiRowProps) {
+export function KpiRow({
+  kpi,
+  period,
+  isLoading,
+  showDefectsOnly,
+  onToggleDefects,
+}: KpiRowProps) {
   const periodLabel = getPeriodLabelGenitive(period);
 
   const deltaText =
@@ -27,6 +35,7 @@ export function KpiRow({ kpi, period, isLoading }: KpiRowProps) {
 
   const avgFormatted = kpi.avgPerWorkingDay.toFixed(1);
   const defectsPctFormatted = kpi.defectsPct.toFixed(1);
+  const isDefectsInteractive = kpi.defectsTotal > 0 || showDefectsOnly;
 
   if (isLoading) {
     return (
@@ -97,18 +106,47 @@ export function KpiRow({ kpi, period, isLoading }: KpiRowProps) {
         </span>
       </div>
 
-      {/* 4. Брак за період */}
-      <div className="bg-[#0E1014] border border-[#1E212B] rounded-[9px] px-5 py-4 flex flex-col items-center justify-center text-center">
+      {/* 4. Брак за період (інтерактивний фільтр) */}
+      <button
+        type="button"
+        disabled={!isDefectsInteractive}
+        onClick={isDefectsInteractive ? onToggleDefects : undefined}
+        aria-pressed={showDefectsOnly}
+        title={
+          showDefectsOnly
+            ? 'Скинути фільтр браку'
+            : kpi.defectsTotal > 0
+            ? 'Показати лише брак у списку'
+            : undefined
+        }
+        className={`rounded-[9px] px-5 py-4 flex flex-col items-center justify-center text-center border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D97706] ${
+          showDefectsOnly
+            ? 'bg-[#151820] border-[#D97706]/70 shadow-[0_0_0_1px_rgba(217,119,6,0.2)] cursor-pointer'
+            : isDefectsInteractive
+            ? 'bg-[#0E1014] border-[#1E212B] hover:border-[#D97706]/45 hover:bg-[#12151C] cursor-pointer'
+            : 'bg-[#0E1014] border-[#1E212B] cursor-default'
+        }`}
+      >
         <span className="text-[12.5px] font-medium text-[#D4D4D8]">
           Брак за період
         </span>
-        <span className="mt-1 mb-1 text-[30px] leading-tight font-bold font-mono-tabular text-[#F4F4F5]">
+        <span
+          className={`mt-1 mb-1 text-[30px] leading-tight font-bold font-mono-tabular ${
+            showDefectsOnly ? 'text-[#FBBF24]' : 'text-[#F4F4F5]'
+          }`}
+        >
           {kpi.defectsTotal}
         </span>
-        <span className="text-[11.5px] text-[#6B7280] tabular-nums">
-          {defectsPctFormatted}% від обсягу
+        <span
+          className={`text-[11.5px] tabular-nums ${
+            showDefectsOnly ? 'text-[#D97706] font-medium' : 'text-[#6B7280]'
+          }`}
+        >
+          {showDefectsOnly
+            ? 'Фільтр активний · клік щоб скинути'
+            : `${defectsPctFormatted}% від обсягу`}
         </span>
-      </div>
+      </button>
     </section>
   );
 }

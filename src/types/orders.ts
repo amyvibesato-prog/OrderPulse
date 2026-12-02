@@ -10,6 +10,15 @@ export interface OrderEntry {
   isDefect: boolean;
 }
 
+export interface ParseWarning {
+  id: string;
+  fileName: string;
+  date: string;
+  lineNumber: number | null;
+  reason: string;
+  rawLine: string | null;
+}
+
 export interface DayRecord {
   date: string;
   fileName: string;
@@ -17,6 +26,7 @@ export interface DayRecord {
   defects: OrderEntry[];
   uniqueOrderCount: number;
   positionCount: number;
+  warnings: ParseWarning[];
 }
 
 export type PeriodWindow = 'day' | 'week' | 'month' | 'quarter' | 'halfYear' | 'year';

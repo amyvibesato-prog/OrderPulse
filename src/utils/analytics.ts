@@ -120,13 +120,20 @@ export function getReferenceEndDate(days: DayRecord[]): string {
   if (days.length === 0) {
     return getTodayIsoLocal();
   }
-  let latest = days[0].date;
+  let latestWithOrders: string | null = null;
+  let latestAny = days[0].date;
   for (const day of days) {
-    if (day.date > latest) {
-      latest = day.date;
+    if (day.date > latestAny) {
+      latestAny = day.date;
+    }
+    if (
+      day.positionCount > 0 &&
+      (latestWithOrders === null || day.date > latestWithOrders)
+    ) {
+      latestWithOrders = day.date;
     }
   }
-  return latest;
+  return latestWithOrders ?? latestAny;
 }
 
 function getPeriodDateBounds(
@@ -250,11 +257,14 @@ export interface AnalyticsResult {
 export function buildAnalytics(
   allDays: DayRecord[],
   period: PeriodWindow,
-  countMode: CountMode
+  countMode: CountMode,
+  focusedDayDate?: string | null
 ): AnalyticsResult {
   const referenceEndDate = getReferenceEndDate(allDays);
+  const effectiveEndDate =
+    period === 'day' && focusedDayDate ? focusedDayDate : referenceEndDate;
   const { startDate, endDate, prevStartDate, prevEndDate } = getPeriodDateBounds(
-    referenceEndDate,
+    effectiveEndDate,
     period
   );
 
@@ -388,9 +398,13 @@ export function buildAnalytics(
     for (let i = 0; i < totalDays; i += 1) {
       const iso = addDays(startDate, i);
       const record = dayMap.get(iso);
-      const positionsCount = record ? record.positionCount : 0;
-      const uniqueCount = record ? record.uniqueOrderCount : 0;
-      const defectsCount = record ? record.defects.length : 0;
+      if (!record || record.positionCount === 0) {
+        continue;
+      }
+
+      const positionsCount = record.positionCount;
+      const uniqueCount = record.uniqueOrderCount;
+      const defectsCount = record.defects.length;
 
       buckets.push({
         key: iso,

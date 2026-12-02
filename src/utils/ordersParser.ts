@@ -1,6 +1,21 @@
-import type { DayRecord, OrderEntry } from '../types/orders';
+import type { DayRecord, OrderEntry, ParseWarning } from '../types/orders';
 
 const ORDER_FILE_REGEX = /^\d{4}-\d{2}-\d{2}\.md$/;
+
+const KNOWN_NON_ORDER_SECTIONS = new Set([
+  'нотатки',
+  'завдання',
+  'плани',
+  'коментарі',
+  'примітки',
+  'підсумки',
+  'обід',
+  'перерва',
+  'загальне',
+  'інше',
+  'todo',
+  'notes',
+]);
 
 export function isValidOrderFileName(fileName: string): boolean {
   return ORDER_FILE_REGEX.test(fileName.trim());
@@ -23,6 +38,41 @@ function isDefectsSectionHeader(title: string): boolean {
 function isLunchEntryHeader(title: string): boolean {
   const normalized = stripMarkdownFormatting(title).toLowerCase();
   return normalized === 'обід' || /^обід(?:\s*\(.*\))?$/.test(normalized);
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function isLikelySectionTypo(normalized: string): boolean {
+  if (!normalized) return false;
+  if (
+    normalized.startsWith('замов') ||
+    normalized.startsWith('закрит') ||
+    normalized.includes('брак')
+  ) {
+    return true;
+  }
+  return (
+    levenshtein(normalized, 'замовлення') <= 3 ||
+    levenshtein(normalized, 'закриті замовлення') <= 4 ||
+    levenshtein(normalized, 'брак') <= 1
+  );
 }
 
 interface ParsedEntryHeader {
@@ -129,34 +179,78 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
 
   const orders: OrderEntry[] = [];
   const defects: OrderEntry[] = [];
+  const warnings: ParseWarning[] = [];
+  let warningCounter = 0;
+
+  const pushWarning = (
+    lineNumber: number | null,
+    reason: string,
+    rawLine: string | null
+  ) => {
+    warningCounter += 1;
+    warnings.push({
+      id: `${date}-warn-${warningCounter}`,
+      fileName: cleanFileName,
+      date,
+      lineNumber,
+      reason,
+      rawLine,
+    });
+  };
 
   type SectionMode = 'none' | 'orders' | 'defects' | 'ignored';
   let section: SectionMode = 'none';
+  let inLunchBlock = false;
   let currentEntry: OrderEntry | null = null;
   let expectingNetworkPath = false;
   let entryCounter = 0;
 
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
+  let currentUnknownHeading: {
+    lineNumber: number;
+    rawLine: string;
+    warned: boolean;
+  } | null = null;
+  const typoCandidateHeadings: { lineNumber: number; rawLine: string }[] = [];
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const lineNumber = idx + 1;
+    const trimmed = lines[idx].trim();
 
     // Level 1–4 headings switch or reset the active section
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       currentEntry = null;
       expectingNetworkPath = false;
+      inLunchBlock = false;
       const headingLevel = headingMatch[1].length;
       const headingTitle = headingMatch[2];
 
       if (headingLevel === 4) {
         if (isOrdersSectionHeader(headingTitle)) {
           section = 'orders';
+          currentUnknownHeading = null;
         } else if (isDefectsSectionHeader(headingTitle)) {
           section = 'defects';
+          currentUnknownHeading = null;
         } else {
           section = 'ignored';
+          const normalized = stripMarkdownFormatting(headingTitle).toLowerCase();
+          if (!KNOWN_NON_ORDER_SECTIONS.has(normalized)) {
+            currentUnknownHeading = {
+              lineNumber,
+              rawLine: trimmed,
+              warned: false,
+            };
+            if (isLikelySectionTypo(normalized)) {
+              typoCandidateHeadings.push({ lineNumber, rawLine: trimmed });
+            }
+          } else {
+            currentUnknownHeading = null;
+          }
         }
       } else {
         section = 'none';
+        currentUnknownHeading = null;
       }
       continue;
     }
@@ -169,18 +263,42 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
       if (isLunchEntryHeader(entryTitle)) {
         // Explicitly ignore ##### Обід and all following lines until next #### or EOF
         section = 'ignored';
+        inLunchBlock = true;
+        currentUnknownHeading = null;
+        currentEntry = null;
+        expectingNetworkPath = false;
+        continue;
+      }
+
+      if (inLunchBlock) {
         currentEntry = null;
         expectingNetworkPath = false;
         continue;
       }
 
       if (section !== 'orders' && section !== 'defects') {
+        if (currentUnknownHeading && !currentUnknownHeading.warned) {
+          currentUnknownHeading.warned = true;
+          pushWarning(
+            currentUnknownHeading.lineNumber,
+            'Нерозпізнаний заголовок секції містить записи (#####)',
+            currentUnknownHeading.rawLine
+          );
+        }
         currentEntry = null;
         expectingNetworkPath = false;
         continue;
       }
 
       const parsed = parseOrderEntryHeader(entryTitle);
+      if (!/^\d+/.test(parsed.orderNumber)) {
+        pushWarning(
+          lineNumber,
+          'Запис не починається з числового номера замовлення',
+          trimmed
+        );
+      }
+
       entryCounter += 1;
       const isDefect = section === 'defects';
 
@@ -225,6 +343,28 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
     }
   }
 
+  // Flag likely typo headings or completely unparsed non-empty daily files
+  if (orders.length === 0 && defects.length === 0) {
+    const warnedLines = new Set(warnings.map((w) => w.lineNumber));
+    for (const typo of typoCandidateHeadings) {
+      if (!warnedLines.has(typo.lineNumber)) {
+        pushWarning(
+          typo.lineNumber,
+          'Можлива одруківка в заголовку секції замовлень або браку',
+          typo.rawLine
+        );
+      }
+    }
+
+    if (content.trim().length > 0 && warnings.length === 0) {
+      pushWarning(
+        null,
+        'Файл не порожній, але не містить розпізнаних замовлень або браку (перевірте заголовок #### Замовлення)',
+        null
+      );
+    }
+  }
+
   const uniqueOrderNumbers = new Set(orders.map((order) => order.orderNumber));
 
   return {
@@ -234,6 +374,7 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
     defects,
     uniqueOrderCount: uniqueOrderNumbers.size,
     positionCount: orders.length,
+    warnings,
   };
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ChartBucket, PeriodWindow } from '../types/orders';
+import { formatDateUk } from '../utils/analytics';
 import { formatPluralUk } from '../utils/ordersParser';
 
 interface ProductivityChartProps {
@@ -8,9 +9,14 @@ interface ProductivityChartProps {
   subtitleRange: string;
   period: PeriodWindow;
   selectedBucketKey: string | null;
+  focusedDayDate: string | null;
+  avgPerWorkingDay: number;
   hasMissingTimestamps: boolean;
+  hasData: boolean;
   isLoading: boolean;
   onSelectBucket: (key: string | null) => void;
+  onDrillDownDay: (isoDate: string) => void;
+  onClearFocusedDay: () => void;
 }
 
 interface Point {
@@ -91,9 +97,14 @@ export function ProductivityChart({
   subtitleRange,
   period,
   selectedBucketKey,
+  focusedDayDate,
+  avgPerWorkingDay,
   hasMissingTimestamps,
+  hasData,
   isLoading,
   onSelectBucket,
+  onDrillDownDay,
+  onClearFocusedDay,
 }: ProductivityChartProps) {
   const gradientId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -188,6 +199,18 @@ export function ProductivityChart({
   const isSingleSummaryBar =
     period === 'day' && buckets.length === 1 && buckets[0].hasMissingTime;
 
+  const showAvgLine =
+    (period === 'week' || period === 'month') &&
+    avgPerWorkingDay > 0 &&
+    buckets.length > 1 &&
+    avgPerWorkingDay <= yMax;
+  const avgY = showAvgLine
+    ? baselineY - (avgPerWorkingDay / yMax) * plotHeight
+    : 0;
+  const avgLabelText = `сер. ${avgPerWorkingDay.toFixed(1)}`;
+  const avgBadgeWidth = Math.max(54, avgLabelText.length * 6.4 + 12);
+  const avgLabelY = Math.max(padding.top + 9, Math.min(baselineY - 9, avgY));
+
   // Compute clamped tooltip coordinates
   const tooltipStyle = useMemo(() => {
     if (!activePoint || !activeBucket) return null;
@@ -226,7 +249,18 @@ export function ProductivityChart({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end">
+          {period === 'day' && focusedDayDate && (
+            <button
+              type="button"
+              onClick={onClearFocusedDay}
+              title="Повернутися до останнього дня"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
+            >
+              <span>День: {formatDateUk(focusedDayDate)}</span>
+              <X className="w-3 h-3 text-[#06B6D4]" />
+            </button>
+          )}
           {selectedBucketKey && (
             <button
               type="button"
@@ -256,10 +290,14 @@ export function ProductivityChart({
         ) : totalValue === 0 ? (
           <div className="w-full h-full flex flex-col items-center justify-center text-center px-4">
             <p className="text-[13px] font-medium text-[#8E95A5]">
-              Немає закритих замовлень за вибраний період
+              {hasData
+                ? 'Немає закритих замовлень за вибраний період'
+                : 'Немає даних для відображення'}
             </p>
             <p className="mt-1 text-[12px] text-[#6B7280]">
-              Оберіть довший період або завантажте папку з нотатками Obsidian.
+              {hasData
+                ? 'Оберіть довший період або перевірте іншу папку з нотатками.'
+                : 'Оберіть папку Obsidian «Замовлення», щоб побачити динаміку.'}
             </p>
           </div>
         ) : (
@@ -332,6 +370,42 @@ export function ProductivityChart({
                     />
                   )}
                 </>
+              )}
+
+              {/* Average pace horizontal reference line (week & month) */}
+              {showAvgLine && (
+                <g className="pointer-events-none">
+                  <line
+                    x1={padding.left}
+                    y1={avgY}
+                    x2={padding.left + plotWidth}
+                    y2={avgY}
+                    stroke="rgba(6, 182, 212, 0.38)"
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                  />
+                  <rect
+                    x={padding.left + plotWidth - avgBadgeWidth}
+                    y={avgLabelY - 8}
+                    width={avgBadgeWidth}
+                    height={16}
+                    rx={4}
+                    fill="#0E1014"
+                    fillOpacity={0.92}
+                    stroke="rgba(6, 182, 212, 0.25)"
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={padding.left + plotWidth - avgBadgeWidth / 2}
+                    y={avgLabelY + 3.2}
+                    textAnchor="middle"
+                    fill="rgba(6, 182, 212, 0.78)"
+                    fontSize={10}
+                    className="font-mono-tabular"
+                  >
+                    {avgLabelText}
+                  </text>
+                </g>
               )}
 
               {/* Pinned point vertical guide + ring */}
@@ -453,6 +527,14 @@ export function ProductivityChart({
                     onClick={() =>
                       onSelectBucket(selectedBucketKey === bucket.key ? null : bucket.key)
                     }
+                    onDoubleClick={() => {
+                      if (
+                        (period === 'week' || period === 'month') &&
+                        bucket.startDate === bucket.endDate
+                      ) {
+                        onDrillDownDay(bucket.startDate);
+                      }
+                    }}
                   />
                 );
               })}
