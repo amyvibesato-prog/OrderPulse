@@ -1,0 +1,773 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react';
+import type {
+  ChartBucket,
+  CountMode,
+  DayRecord,
+  ListScope,
+  OrderEntry,
+} from '../types/orders';
+import {
+  formatDateUk,
+  formatRelativeDayLabel,
+  formatShortDateUk,
+} from '../utils/analytics';
+import { formatOrderCode, formatPluralUk } from '../utils/ordersParser';
+
+interface OrdersListPanelProps {
+  allDays: DayRecord[];
+  periodDays: DayRecord[];
+  referenceEndDate: string;
+  countMode: CountMode;
+  listScope: ListScope;
+  selectedBucket: ChartBucket | null;
+  isLoading: boolean;
+  onScopeChange: (scope: ListScope) => void;
+  onClearBucket: () => void;
+  onCopySuccess: (message: string) => void;
+}
+
+interface GroupedOrderRow {
+  kind: 'group';
+  key: string;
+  orderNumber: string;
+  badgeLabel: string;
+  client: string;
+  networkPath: string | null;
+  time: string | null;
+  entries: OrderEntry[];
+}
+
+interface SingleOrderRow {
+  kind: 'single';
+  key: string;
+  badgeLabel: string;
+  entry: OrderEntry;
+}
+
+type DisplayRow = SingleOrderRow | GroupedOrderRow;
+
+interface DaySection {
+  date: string;
+  label: string;
+  positionCount: number;
+  uniqueOrderCount: number;
+  rows: DisplayRow[];
+}
+
+const INITIAL_ROW_LIMIT = 150;
+const LOAD_MORE_STEP = 150;
+
+function HighlightText({ text, query }: { text: string; query: string }) {
+  if (!query) return <>{text}</>;
+  const lowerText = text.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const parts: { str: string; match: boolean }[] = [];
+
+  let cursor = 0;
+  let idx = lowerText.indexOf(lowerQuery, cursor);
+  while (idx !== -1) {
+    if (idx > cursor) {
+      parts.push({ str: text.slice(cursor, idx), match: false });
+    }
+    parts.push({ str: text.slice(idx, idx + query.length), match: true });
+    cursor = idx + query.length;
+    idx = lowerText.indexOf(lowerQuery, cursor);
+  }
+  if (cursor < text.length) {
+    parts.push({ str: text.slice(cursor), match: false });
+  }
+
+  if (parts.length === 0) return <>{text}</>;
+
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.match ? (
+          <mark
+            key={i}
+            className="bg-[rgba(6,182,212,0.22)] text-[#F4F4F5] rounded-[2px] px-[1px]"
+          >
+            {part.str}
+          </mark>
+        ) : (
+          <Fragment key={i}>{part.str}</Fragment>
+        )
+      )}
+    </>
+  );
+}
+
+function buildGroupedBadge(orderNumber: string, entries: OrderEntry[]): string {
+  const subs = entries
+    .map((e) => e.subIndex)
+    .filter((s): s is string => s !== null && /^\d+$/.test(s))
+    .map(Number);
+
+  if (subs.length === entries.length && subs.length > 1) {
+    const min = Math.min(...subs);
+    const max = Math.max(...subs);
+    if (max - min + 1 === subs.length) {
+      return `${orderNumber}_${min}..${max}`;
+    }
+  }
+  return `${orderNumber} ×${entries.length}`;
+}
+
+export function OrdersListPanel({
+  allDays,
+  periodDays,
+  referenceEndDate,
+  countMode,
+  listScope,
+  selectedBucket,
+  isLoading,
+  onScopeChange,
+  onClearBucket,
+  onCopySuccess,
+}: OrdersListPanelProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [rowLimit, setRowLimit] = useState(INITIAL_ROW_LIMIT);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Global Ctrl+F / Cmd+F matched via e.code === 'KeyF' (works on uk-UA & en-US layouts)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyF') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Reset pagination when filters/scope change
+  useEffect(() => {
+    setRowLimit(INITIAL_ROW_LIMIT);
+  }, [searchQuery, listScope, countMode, selectedBucket, periodDays]);
+
+  const trimmedQuery = searchQuery.trim();
+  const normalizedQuery = trimmedQuery.toLowerCase();
+
+  // Base days according to scope + optional pinned chart bucket
+  const scopedDays = useMemo(() => {
+    const base = listScope === 'period' ? periodDays : allDays;
+    if (!selectedBucket) return base;
+
+    return base.filter(
+      (day) => day.date >= selectedBucket.startDate && day.date <= selectedBucket.endDate
+    );
+  }, [allDays, periodDays, listScope, selectedBucket]);
+
+  const totalInScopeCount = useMemo(() => {
+    return scopedDays.reduce((sum, day) => {
+      if (selectedBucket?.hour !== undefined) {
+        const hourOrders = day.orders.filter(
+          (o) => o.time && Number(o.time.split(':')[0]) === selectedBucket.hour
+        );
+        return (
+          sum +
+          (countMode === 'positions'
+            ? hourOrders.length
+            : new Set(hourOrders.map((o) => o.orderNumber)).size)
+        );
+      }
+      return sum + (countMode === 'positions' ? day.positionCount : day.uniqueOrderCount);
+    }, 0);
+  }, [scopedDays, selectedBucket, countMode]);
+
+  const { daySections, filteredCount, totalRenderedRows } = useMemo(() => {
+    const sections: DaySection[] = [];
+    let matchedCount = 0;
+    let totalRows = 0;
+
+    for (const day of scopedDays) {
+      let dayOrders = day.orders;
+
+      // Narrow to hour if a day-view hour bucket is pinned
+      if (selectedBucket?.hour !== undefined) {
+        dayOrders = dayOrders.filter(
+          (o) => o.time && Number(o.time.split(':')[0]) === selectedBucket.hour
+        );
+      }
+
+      if (normalizedQuery) {
+        const dateUk = formatDateUk(day.date).toLowerCase();
+        const dateIso = day.date.toLowerCase();
+        const dateMatches = dateUk.includes(normalizedQuery) || dateIso.includes(normalizedQuery);
+
+        if (!dateMatches) {
+          dayOrders = dayOrders.filter((entry) => {
+            const code = formatOrderCode(entry).toLowerCase();
+            return (
+              code.includes(normalizedQuery) ||
+              entry.orderNumber.toLowerCase().includes(normalizedQuery) ||
+              entry.rawTitle.toLowerCase().includes(normalizedQuery) ||
+              entry.client.toLowerCase().includes(normalizedQuery) ||
+              (entry.networkPath ? entry.networkPath.toLowerCase().includes(normalizedQuery) : false)
+            );
+          });
+        }
+      }
+
+      if (dayOrders.length === 0) continue;
+
+      const dayUniqueOrders = new Set(dayOrders.map((o) => o.orderNumber)).size;
+      const rows: DisplayRow[] = [];
+
+      if (countMode === 'positions') {
+        for (const entry of dayOrders) {
+          rows.push({
+            kind: 'single',
+            key: entry.id,
+            badgeLabel: formatOrderCode(entry),
+            entry,
+          });
+        }
+        matchedCount += dayOrders.length;
+      } else {
+        // Group entries sharing same orderNumber on the same day
+        const byOrderNum = new Map<string, OrderEntry[]>();
+        for (const entry of dayOrders) {
+          const existing = byOrderNum.get(entry.orderNumber);
+          if (existing) {
+            existing.push(entry);
+          } else {
+            byOrderNum.set(entry.orderNumber, [entry]);
+          }
+        }
+
+        for (const [orderNumber, groupEntries] of byOrderNum.entries()) {
+          if (groupEntries.length === 1) {
+            const entry = groupEntries[0];
+            rows.push({
+              kind: 'single',
+              key: entry.id,
+              badgeLabel: formatOrderCode(entry),
+              entry,
+            });
+          } else {
+            const first = groupEntries[0];
+            rows.push({
+              kind: 'group',
+              key: `${day.date}-group-${orderNumber}`,
+              orderNumber,
+              badgeLabel: buildGroupedBadge(orderNumber, groupEntries),
+              client: first.client,
+              networkPath: first.networkPath,
+              time: first.time,
+              entries: groupEntries,
+            });
+          }
+        }
+        matchedCount += byOrderNum.size;
+      }
+
+      totalRows += rows.length;
+      sections.push({
+        date: day.date,
+        label: formatRelativeDayLabel(day.date, referenceEndDate),
+        positionCount: dayOrders.length,
+        uniqueOrderCount: dayUniqueOrders,
+        rows,
+      });
+    }
+
+    return {
+      daySections: sections,
+      filteredCount: matchedCount,
+      totalRenderedRows: totalRows,
+    };
+  }, [scopedDays, selectedBucket, normalizedQuery, countMode, referenceEndDate]);
+
+  // Apply incremental pagination cap across sections to preserve 60fps on 1,000+ entries
+  const { visibleSections, hasMoreRows, remainingRows } = useMemo(() => {
+    if (totalRenderedRows <= rowLimit) {
+      return { visibleSections: daySections, hasMoreRows: false, remainingRows: 0 };
+    }
+
+    const sliced: DaySection[] = [];
+    let count = 0;
+    for (const sec of daySections) {
+      if (count >= rowLimit) break;
+      const available = rowLimit - count;
+      if (sec.rows.length <= available) {
+        sliced.push(sec);
+        count += sec.rows.length;
+      } else {
+        sliced.push({
+          ...sec,
+          rows: sec.rows.slice(0, available),
+        });
+        count += available;
+      }
+    }
+
+    return {
+      visibleSections: sliced,
+      hasMoreRows: true,
+      remainingRows: totalRenderedRows - count,
+    };
+  }, [daySections, totalRenderedRows, rowLimit]);
+
+  const handleCopyPath = async (id: string, path: string) => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(path);
+      copied = true;
+    } catch {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = path;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        textarea.remove();
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedId(id);
+      onCopySuccess('Шлях скопійовано в буфер');
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1500);
+    } else {
+      onCopySuccess('Не вдалося скопіювати шлях');
+    }
+  };
+
+  const toggleGroupExpand = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const pinnedChipLabel = useMemo(() => {
+    if (!selectedBucket) return null;
+    if (selectedBucket.hour !== undefined) {
+      return `${formatDateUk(selectedBucket.startDate)} · ${String(
+        selectedBucket.hour
+      ).padStart(2, '0')}:00`;
+    }
+    if (selectedBucket.startDate === selectedBucket.endDate) {
+      return formatDateUk(selectedBucket.startDate);
+    }
+    return `${formatShortDateUk(selectedBucket.startDate)}–${formatShortDateUk(
+      selectedBucket.endDate
+    )}`;
+  }, [selectedBucket]);
+
+  const countBadgeText =
+    trimmedQuery && filteredCount !== totalInScopeCount
+      ? `${filteredCount} / ${totalInScopeCount}`
+      : `${filteredCount}`;
+
+  return (
+    <section
+      aria-label="Закриті замовлення"
+      className="bg-[#0E1014] border border-[#1E212B] rounded-[9px] p-5 flex flex-col min-h-[340px] lg:min-h-0"
+    >
+      {/* Card Header */}
+      <div className="flex items-center justify-between gap-2.5 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <h2 className="text-[15px] font-semibold text-[#F4F4F5] leading-snug whitespace-nowrap">
+            Закриті замовлення
+          </h2>
+          <span className="px-2 py-0.5 rounded-[6px] bg-[#151820] border border-[#1E212B] text-[12px] font-mono-tabular text-[#8E95A5]">
+            {countBadgeText}
+          </span>
+
+          {pinnedChipLabel && (
+            <button
+              type="button"
+              onClick={onClearBucket}
+              title="Скинути фільтр точки графіка"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[11.5px] font-mono-tabular text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150"
+            >
+              <span>{pinnedChipLabel}</span>
+              <X className="w-3 h-3 text-[#06B6D4]" />
+            </button>
+          )}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Обсяг списку"
+          className="inline-flex items-center bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            onClick={() => onScopeChange('period')}
+            aria-pressed={listScope === 'period'}
+            className={`px-2.5 py-1 text-[12px] font-medium rounded-[6px] whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+              listScope === 'period'
+                ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+            }`}
+          >
+            Період
+          </button>
+          <button
+            type="button"
+            onClick={() => onScopeChange('all')}
+            aria-pressed={listScope === 'all'}
+            className={`px-2.5 py-1 text-[12px] font-medium rounded-[6px] whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+              listScope === 'all'
+                ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+            }`}
+          >
+            Вся база
+          </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="relative mt-3 shrink-0">
+        <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          ref={searchInputRef}
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.code === 'Escape') {
+              e.preventDefault();
+              setSearchQuery('');
+              searchInputRef.current?.blur();
+            }
+          }}
+          placeholder="Пошук за номером, клієнтом або шляхом... (Ctrl+F)"
+          aria-label="Пошук замовлень"
+          className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#06B6D4] rounded-[7px] pl-8 pr-8 py-1.5 text-[12.5px] text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none transition-colors duration-150"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              searchInputRef.current?.focus();
+            }}
+            aria-label="Очистити пошук"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[#6B7280] hover:text-[#F4F4F5] transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable Date-Grouped List */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar mt-3 pr-1">
+        {isLoading ? (
+          <div className="space-y-3 py-1">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="h-9 rounded-md bg-[#151820]/60 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : visibleSections.length === 0 ? (
+          <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4">
+            {trimmedQuery ? (
+              <>
+                <p className="text-[13px] font-medium text-[#8E95A5]">
+                  Нічого не знайдено за запитом «{trimmedQuery}»
+                </p>
+                {listScope === 'period' && (
+                  <button
+                    type="button"
+                    onClick={() => onScopeChange('all')}
+                    className="mt-2.5 px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors"
+                  >
+                    Шукати по всій базі
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] font-medium text-[#8E95A5]">
+                  За вибраний період закритих замовлень немає
+                </p>
+                {selectedBucket && (
+                  <button
+                    type="button"
+                    onClick={onClearBucket}
+                    className="mt-2.5 px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#1E212B] text-[#D4D4D8] hover:text-[#F4F4F5] transition-colors"
+                  >
+                    Показати весь період
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {visibleSections.map((section) => (
+              <div key={section.date}>
+                {/* Day Header */}
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#181B23]">
+                  <span className="text-[12px] font-medium text-[#D4D4D8] tabular-nums">
+                    {section.label}
+                  </span>
+                  <span className="text-[11.5px] text-[#6B7280] tabular-nums whitespace-nowrap">
+                    {formatPluralUk(
+                      section.positionCount,
+                      'позиція',
+                      'позиції',
+                      'позицій'
+                    )}{' '}
+                    ·{' '}
+                    {formatPluralUk(
+                      section.uniqueOrderCount,
+                      'замовлення',
+                      'замовлення',
+                      'замовлень'
+                    )}
+                  </span>
+                </div>
+
+                {/* Day Rows */}
+                <div className="divide-y divide-[#181B23]">
+                  {section.rows.map((row) => {
+                    if (row.kind === 'single') {
+                      const { entry, badgeLabel } = row;
+                      const isCopied = copiedId === entry.id;
+                      return (
+                        <div
+                          key={row.key}
+                          className="flex items-center gap-3 py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150"
+                        >
+                          <span className="font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] bg-[rgba(6,182,212,0.08)] border border-[rgba(6,182,212,0.22)] text-[#E4E4E7] shrink-0">
+                            <HighlightText text={badgeLabel} query={trimmedQuery} />
+                          </span>
+
+                          <span
+                            className="text-[13px] font-medium text-[#F4F4F5] truncate min-w-[80px] max-w-[140px] shrink-0"
+                            title={entry.client || entry.rawTitle}
+                          >
+                            {entry.client ? (
+                              <HighlightText text={entry.client} query={trimmedQuery} />
+                            ) : (
+                              <span className="text-[#6B7280]">—</span>
+                            )}
+                          </span>
+
+                          <span
+                            className="flex-1 min-w-0 font-mono text-[11.5px] text-[#6B7280] truncate"
+                            title={entry.networkPath ?? undefined}
+                          >
+                            {entry.networkPath ? (
+                              <HighlightText
+                                text={entry.networkPath}
+                                query={trimmedQuery}
+                              />
+                            ) : (
+                              ''
+                            )}
+                          </span>
+
+                          {entry.time && (
+                            <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
+                              {entry.time}
+                            </span>
+                          )}
+
+                          {entry.networkPath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyPath(entry.id, entry.networkPath!)
+                              }
+                              title="Копіювати мережевий шлях"
+                              aria-label="Копіювати мережевий шлях"
+                              className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    // Expandable grouped row in 'unique' mode
+                    const isExpanded = expandedGroups.has(row.key);
+                    const isGroupCopied = copiedId === row.key;
+                    return (
+                      <div key={row.key}>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => toggleGroupExpand(row.key)}
+                          onKeyDown={(e) => {
+                            if (e.code === 'Enter' || e.code === 'Space') {
+                              e.preventDefault();
+                              toggleGroupExpand(row.key);
+                            }
+                          }}
+                          className="flex items-center gap-2.5 py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                        >
+                          <span className="text-[#6B7280] shrink-0">
+                            {isExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </span>
+
+                          <span className="font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] bg-[rgba(6,182,212,0.12)] border border-[rgba(6,182,212,0.3)] text-[#F4F4F5] shrink-0">
+                            <HighlightText
+                              text={row.badgeLabel}
+                              query={trimmedQuery}
+                            />
+                          </span>
+
+                          <span
+                            className="text-[13px] font-medium text-[#F4F4F5] truncate min-w-[75px] max-w-[135px] shrink-0"
+                            title={row.client}
+                          >
+                            {row.client ? (
+                              <HighlightText text={row.client} query={trimmedQuery} />
+                            ) : (
+                              <span className="text-[#6B7280]">—</span>
+                            )}
+                          </span>
+
+                          <span
+                            className="flex-1 min-w-0 font-mono text-[11.5px] text-[#6B7280] truncate"
+                            title={row.networkPath ?? undefined}
+                          >
+                            {row.networkPath ?? ''}
+                          </span>
+
+                          {row.time && (
+                            <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
+                              {row.time}
+                            </span>
+                          )}
+
+                          {row.networkPath && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCopyPath(row.key, row.networkPath!);
+                              }}
+                              title="Копіювати мережевий шлях"
+                              aria-label="Копіювати мережевий шлях"
+                              className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0"
+                            >
+                              {isGroupCopied ? (
+                                <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        {isExpanded && (
+                          <div className="pl-6 pb-1.5 space-y-1">
+                            {row.entries.map((sub) => {
+                              const isSubCopied = copiedId === sub.id;
+                              return (
+                                <div
+                                  key={sub.id}
+                                  className="flex items-center gap-2.5 py-1 px-2 rounded-[5px] bg-[#090A0D] border border-[#181B23]"
+                                >
+                                  <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
+                                    <HighlightText
+                                      text={formatOrderCode(sub)}
+                                      query={trimmedQuery}
+                                    />
+                                  </span>
+                                  <span className="text-[12px] text-[#D4D4D8] truncate max-w-[120px] shrink-0">
+                                    {sub.client ? (
+                                      <HighlightText
+                                        text={sub.client}
+                                        query={trimmedQuery}
+                                      />
+                                    ) : (
+                                      '—'
+                                    )}
+                                  </span>
+                                  <span
+                                    className="flex-1 min-w-0 font-mono text-[11px] text-[#6B7280] truncate"
+                                    title={sub.networkPath ?? undefined}
+                                  >
+                                    {sub.networkPath ? (
+                                      <HighlightText
+                                        text={sub.networkPath}
+                                        query={trimmedQuery}
+                                      />
+                                    ) : (
+                                      ''
+                                    )}
+                                  </span>
+                                  {sub.time && (
+                                    <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
+                                      {sub.time}
+                                    </span>
+                                  )}
+                                  {sub.networkPath && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopyPath(sub.id, sub.networkPath!)
+                                      }
+                                      title="Копіювати мережевий шлях"
+                                      aria-label="Копіювати мережевий шлях"
+                                      className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
+                                    >
+                                      {isSubCopied ? (
+                                        <Check className="w-3 h-3 text-[#06B6D4]" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {hasMoreRows && (
+              <div className="pt-1 pb-2 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setRowLimit((prev) => prev + LOAD_MORE_STEP)}
+                  className="px-3.5 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#1E212B] text-[#D4D4D8] hover:text-[#F4F4F5] hover:border-[#2C3140] transition-colors"
+                >
+                  Показати ще (залишилось {remainingRows})
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

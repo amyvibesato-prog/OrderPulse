@@ -1,0 +1,504 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import type { ChartBucket, PeriodWindow } from '../types/orders';
+import { formatPluralUk } from '../utils/ordersParser';
+
+interface ProductivityChartProps {
+  buckets: ChartBucket[];
+  subtitleRange: string;
+  period: PeriodWindow;
+  selectedBucketKey: string | null;
+  hasMissingTimestamps: boolean;
+  isLoading: boolean;
+  onSelectBucket: (key: string | null) => void;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+export function buildSmoothSvgPath(points: Point[]): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+
+  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const curr = points[i];
+    const next = points[i + 1];
+    const midX = ((curr.x + next.x) / 2).toFixed(2);
+    path += ` C ${midX} ${curr.y.toFixed(2)}, ${midX} ${next.y.toFixed(2)}, ${next.x.toFixed(
+      2
+    )} ${next.y.toFixed(2)}`;
+  }
+  return path;
+}
+
+function computeNiceYMax(maxValue: number): number {
+  if (maxValue <= 0) return 4;
+  if (maxValue <= 4) return 4;
+  const rawStep = maxValue / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const residual = rawStep / magnitude;
+  let niceStep = magnitude;
+  if (residual > 5) niceStep = 10 * magnitude;
+  else if (residual > 3) niceStep = 5 * magnitude;
+  else if (residual > 2) niceStep = 3 * magnitude;
+  else if (residual > 1) niceStep = 2 * magnitude;
+
+  const totalStep = niceStep * 4;
+  const yMax = Math.ceil(maxValue / totalStep) * totalStep;
+  return Math.max(4, Math.ceil(yMax));
+}
+
+function getVisibleXLabelIndices(
+  count: number,
+  period: PeriodWindow,
+  chartWidth: number
+): Set<number> {
+  const indices = new Set<number>();
+  if (count === 0) return indices;
+
+  if (period === 'week' || period === 'halfYear') {
+    for (let i = 0; i < count; i += 1) indices.add(i);
+    return indices;
+  }
+
+  if (period === 'year') {
+    const step = chartWidth < 460 ? 2 : 1;
+    for (let i = 0; i < count; i += step) indices.add(i);
+    indices.add(count - 1);
+    return indices;
+  }
+
+  // day, month, quarter -> ~5–6 evenly spaced ticks including last
+  const desiredTicks = chartWidth < 380 ? 4 : 5;
+  if (count <= desiredTicks) {
+    for (let i = 0; i < count; i += 1) indices.add(i);
+    return indices;
+  }
+
+  for (let t = 0; t < desiredTicks - 1; t += 1) {
+    const idx = Math.round((t * (count - 1)) / (desiredTicks - 1));
+    indices.add(idx);
+  }
+  indices.add(count - 1);
+  return indices;
+}
+
+export function ProductivityChart({
+  buckets,
+  subtitleRange,
+  period,
+  selectedBucketKey,
+  hasMissingTimestamps,
+  isLoading,
+  onSelectBucket,
+}: ProductivityChartProps) {
+  const gradientId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 580, height: 280 });
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize({
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
+      }
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Reset hover when buckets change
+  useEffect(() => {
+    setHoveredIdx(null);
+  }, [period, buckets.length]);
+
+  const totalValue = useMemo(
+    () => buckets.reduce((sum, b) => sum + b.value, 0),
+    [buckets]
+  );
+
+  const padding = { top: 20, right: 16, bottom: 30, left: 34 };
+  const plotWidth = Math.max(120, size.width - padding.left - padding.right);
+  const plotHeight = Math.max(100, size.height - padding.top - padding.bottom);
+  const baselineY = padding.top + plotHeight;
+
+  const maxBucketVal = useMemo(
+    () => buckets.reduce((max, b) => (b.value > max ? b.value : max), 0),
+    [buckets]
+  );
+  const yMax = computeNiceYMax(maxBucketVal);
+
+  const points: Point[] = useMemo(() => {
+    if (buckets.length === 0) return [];
+    if (buckets.length === 1) {
+      const y = baselineY - (buckets[0].value / yMax) * plotHeight;
+      return [{ x: padding.left + plotWidth / 2, y }];
+    }
+    return buckets.map((bucket, idx) => {
+      const x = padding.left + (idx / (buckets.length - 1)) * plotWidth;
+      const y = baselineY - (bucket.value / yMax) * plotHeight;
+      return { x, y };
+    });
+  }, [buckets, baselineY, yMax, plotHeight, padding.left, plotWidth]);
+
+  const linePath = useMemo(() => buildSmoothSvgPath(points), [points]);
+  const areaPath = useMemo(() => {
+    if (points.length < 2) return '';
+    const first = points[0];
+    const last = points[points.length - 1];
+    return `${linePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(
+      2
+    )} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
+  }, [points, linePath, baselineY]);
+
+  const yTicks = useMemo(() => {
+    return [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
+      value: Math.round(yMax * ratio),
+      y: baselineY - ratio * plotHeight,
+    }));
+  }, [yMax, baselineY, plotHeight]);
+
+  const visibleXIndices = useMemo(
+    () => getVisibleXLabelIndices(buckets.length, period, plotWidth),
+    [buckets.length, period, plotWidth]
+  );
+
+  const pinnedIdx = useMemo(() => {
+    if (!selectedBucketKey) return -1;
+    return buckets.findIndex((b) => b.key === selectedBucketKey);
+  }, [buckets, selectedBucketKey]);
+
+  const activeIdx = hoveredIdx !== null ? hoveredIdx : null;
+  const activeBucket = activeIdx !== null ? buckets[activeIdx] : null;
+  const activePoint = activeIdx !== null ? points[activeIdx] : null;
+
+  const isSingleSummaryBar =
+    period === 'day' && buckets.length === 1 && buckets[0].hasMissingTime;
+
+  // Compute clamped tooltip coordinates
+  const tooltipStyle = useMemo(() => {
+    if (!activePoint || !activeBucket) return null;
+    const tooltipWidth = 216;
+    const tooltipHeight = activeBucket.defectsCount > 0 ? 74 : 56;
+    const margin = 8;
+
+    let left = activePoint.x - tooltipWidth / 2;
+    left = Math.max(margin, Math.min(size.width - tooltipWidth - margin, left));
+
+    let top = activePoint.y - tooltipHeight - 14;
+    if (top < margin) {
+      top = Math.min(size.height - tooltipHeight - margin, activePoint.y + 14);
+    }
+
+    return { left, top, width: tooltipWidth };
+  }, [activePoint, activeBucket, size.width, size.height]);
+
+  return (
+    <section
+      aria-label="Динаміка закритих замовлень"
+      className="bg-[#0E1014] border border-[#1E212B] rounded-[9px] p-5 flex flex-col min-h-[300px] lg:min-h-0"
+    >
+      <div className="flex items-start justify-between gap-3 shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-[#F4F4F5] leading-snug">
+            Динаміка закритих замовлень
+          </h2>
+          <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+            <span className="text-[12px] text-[#6B7280]">{subtitleRange}</span>
+            {hasMissingTimestamps && period === 'day' && (
+              <span className="text-[11px] text-[#8E95A5]">
+                · Час не вказано в нотатці
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {selectedBucketKey && (
+            <button
+              type="button"
+              onClick={() => onSelectBucket(null)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
+            >
+              <span>Скинути вибір</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          <div className="flex items-center gap-1.5 text-[12px] text-[#8E95A5] whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
+            <span>Закриті замовлення</span>
+          </div>
+        </div>
+      </div>
+
+      <div
+        ref={containerRef}
+        className="relative flex-1 min-h-[220px] mt-3 select-none"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        {isLoading ? (
+          <div className="w-full h-full flex items-center justify-center">
+            <div className="w-full h-full rounded-md bg-[#151820]/40 animate-pulse" />
+          </div>
+        ) : totalValue === 0 ? (
+          <div className="w-full h-full flex flex-col items-center justify-center text-center px-4">
+            <p className="text-[13px] font-medium text-[#8E95A5]">
+              Немає закритих замовлень за вибраний період
+            </p>
+            <p className="mt-1 text-[12px] text-[#6B7280]">
+              Оберіть довший період або завантажте папку з нотатками Obsidian.
+            </p>
+          </div>
+        ) : (
+          <>
+            <svg
+              width={size.width}
+              height={size.height}
+              viewBox={`0 0 ${size.width} ${size.height}`}
+              className="block w-full h-full overflow-visible"
+              role="img"
+              aria-label="Графік динаміки закритих замовлень"
+            >
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="rgba(6, 182, 212, 0.28)" />
+                  <stop offset="100%" stopColor="rgba(6, 182, 212, 0.0)" />
+                </linearGradient>
+              </defs>
+
+              {/* Horizontal dashed gridlines & Y-axis labels */}
+              {yTicks.map((tick, idx) => (
+                <g key={idx}>
+                  <line
+                    x1={padding.left}
+                    y1={tick.y}
+                    x2={padding.left + plotWidth}
+                    y2={tick.y}
+                    stroke={idx === 0 ? 'rgba(255,255,255,0.08)' : 'var(--chart-grid)'}
+                    strokeDasharray={idx === 0 ? undefined : '3 3'}
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={padding.left - 8}
+                    y={tick.y + 3.5}
+                    textAnchor="end"
+                    fill="#6B7280"
+                    fontSize={10.5}
+                    className="font-mono-tabular"
+                  >
+                    {tick.value}
+                  </text>
+                </g>
+              ))}
+
+              {/* Single summary bar fallback when day entries have no timestamps */}
+              {isSingleSummaryBar ? (
+                <g>
+                  <rect
+                    x={points[0].x - 28}
+                    y={points[0].y}
+                    width={56}
+                    height={Math.max(2, baselineY - points[0].y)}
+                    rx={5}
+                    fill={`url(#${gradientId})`}
+                    stroke="#06B6D4"
+                    strokeWidth={1.5}
+                  />
+                </g>
+              ) : (
+                <>
+                  {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+                  {linePath && (
+                    <path
+                      d={linePath}
+                      fill="none"
+                      stroke="#06B6D4"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </>
+              )}
+
+              {/* Pinned point vertical guide + ring */}
+              {pinnedIdx >= 0 && points[pinnedIdx] && (
+                <g>
+                  <line
+                    x1={points[pinnedIdx].x}
+                    y1={padding.top}
+                    x2={points[pinnedIdx].x}
+                    y2={baselineY}
+                    stroke="rgba(6, 182, 212, 0.35)"
+                    strokeWidth={1}
+                  />
+                  <circle
+                    cx={points[pinnedIdx].x}
+                    cy={points[pinnedIdx].y}
+                    r={7}
+                    fill="rgba(6, 182, 212, 0.18)"
+                  />
+                  <circle
+                    cx={points[pinnedIdx].x}
+                    cy={points[pinnedIdx].y}
+                    r={4.5}
+                    fill="#0E1014"
+                    stroke="#06B6D4"
+                    strokeWidth={2.5}
+                  />
+                </g>
+              )}
+
+              {/* Active hover hairline + glowing dot */}
+              {activePoint && (
+                <g className="pointer-events-none">
+                  <line
+                    x1={activePoint.x}
+                    y1={padding.top}
+                    x2={activePoint.x}
+                    y2={baselineY}
+                    stroke="rgba(255, 255, 255, 0.18)"
+                    strokeWidth={1}
+                  />
+                  <circle
+                    cx={activePoint.x}
+                    cy={activePoint.y}
+                    r={9}
+                    fill="rgba(6, 182, 212, 0.2)"
+                  />
+                  <circle
+                    cx={activePoint.x}
+                    cy={activePoint.y}
+                    r={4.5}
+                    fill="#0E1014"
+                    stroke="#06B6D4"
+                    strokeWidth={2.5}
+                  />
+                </g>
+              )}
+
+              {/* X-axis labels */}
+              {buckets.map((bucket, idx) => {
+                if (!visibleXIndices.has(idx) || !points[idx]) return null;
+                const isFirst = idx === 0;
+                const isLast = idx === buckets.length - 1;
+                const anchor =
+                  buckets.length === 1
+                    ? 'middle'
+                    : isFirst
+                    ? 'start'
+                    : isLast
+                    ? 'end'
+                    : 'middle';
+
+                return (
+                  <text
+                    key={bucket.key}
+                    x={points[idx].x}
+                    y={baselineY + 18}
+                    textAnchor={anchor}
+                    fill={
+                      selectedBucketKey === bucket.key || hoveredIdx === idx
+                        ? '#D4D4D8'
+                        : '#6B7280'
+                    }
+                    fontSize={11}
+                    className="font-mono-tabular transition-colors duration-150"
+                  >
+                    {bucket.axisLabel}
+                  </text>
+                );
+              })}
+
+              {/* Invisible interactive hit-columns across the chart width */}
+              {buckets.map((bucket, idx) => {
+                const currX = points[idx]?.x ?? padding.left;
+                const prevX =
+                  idx > 0
+                    ? (points[idx - 1].x + currX) / 2
+                    : padding.left;
+                const nextX =
+                  idx < buckets.length - 1
+                    ? (currX + points[idx + 1].x) / 2
+                    : padding.left + plotWidth;
+
+                const colWidth = Math.max(4, nextX - prevX);
+
+                return (
+                  <rect
+                    key={`hit-${bucket.key}`}
+                    x={prevX}
+                    y={padding.top}
+                    width={colWidth}
+                    height={plotHeight + 24}
+                    fill="transparent"
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredIdx(idx)}
+                    onMouseMove={() => {
+                      if (hoveredIdx !== idx) setHoveredIdx(idx);
+                    }}
+                    onClick={() =>
+                      onSelectBucket(selectedBucketKey === bucket.key ? null : bucket.key)
+                    }
+                  />
+                );
+              })}
+            </svg>
+
+            {/* Floating dark tooltip, auto-clamped inside chart bounds */}
+            {activeBucket && tooltipStyle && (
+              <div
+                style={{
+                  left: `${tooltipStyle.left}px`,
+                  top: `${tooltipStyle.top}px`,
+                  width: `${tooltipStyle.width}px`,
+                }}
+                className="pointer-events-none absolute z-20 bg-[#151820] border border-[#1E212B] rounded-[8px] px-3 py-2 shadow-xl"
+              >
+                <div className="text-[11.5px] font-medium text-[#D4D4D8] truncate">
+                  {activeBucket.tooltipTitle}
+                </div>
+                <div className="mt-0.5 text-[12.5px] font-semibold text-[#F4F4F5] tabular-nums">
+                  {formatPluralUk(
+                    activeBucket.positionsCount,
+                    'позиція',
+                    'позиції',
+                    'позицій'
+                  )}{' '}
+                  <span className="text-[#8E95A5] font-normal">
+                    (
+                    {formatPluralUk(
+                      activeBucket.uniqueCount,
+                      'замовлення',
+                      'замовлення',
+                      'замовлень'
+                    )}
+                    )
+                  </span>
+                </div>
+                {activeBucket.defectsCount > 0 && (
+                  <div className="mt-0.5 text-[11px] text-[#D97706] tabular-nums">
+                    Брак: {activeBucket.defectsCount}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

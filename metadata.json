@@ -1,0 +1,6 @@
+{
+  "name": "OrderPulse",
+  "description": "Мінімалістичний офлайн-дашборд продуктивності замовлень на основі щоденних Markdown-журналів Obsidian.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
