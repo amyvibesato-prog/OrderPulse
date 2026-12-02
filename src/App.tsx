@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { DesktopWidgetView } from './components/DesktopWidgetView';
 import { HeaderBar } from './components/HeaderBar';
 import { KpiRow } from './components/KpiRow';
 import { OrdersListPanel } from './components/OrdersListPanel';
@@ -25,7 +26,15 @@ function formatTimeHm(date: Date): string {
   return `${hh}:${mm}`;
 }
 
+function detectWidgetMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('widget') === '1' || window.location.hash === '#widget';
+}
+
 export default function App() {
+  const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() =>
+    detectWidgetMode()
+  );
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
 
   const [activeAdapter, setActiveAdapter] = useState<OrdersSourceAdapter>(
@@ -154,9 +163,45 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const syncWidgetMode = () => {
+      setIsWidgetMode(detectWidgetMode());
+    };
+    window.addEventListener('hashchange', syncWidgetMode);
+    window.addEventListener('popstate', syncWidgetMode);
+    return () => {
+      window.removeEventListener('hashchange', syncWidgetMode);
+      window.removeEventListener('popstate', syncWidgetMode);
+    };
+  }, []);
+
+  const handleOpenWidget = useCallback(() => {
+    window.location.hash = '#widget';
+    setIsWidgetMode(true);
+  }, []);
+
+  const handleExitWidget = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('widget');
+    url.hash = '';
+    window.history.replaceState(null, '', url.toString());
+    setIsWidgetMode(false);
+  }, []);
+
+  if (isWidgetMode) {
+    return (
+      <DesktopWidgetView
+        days={days}
+        isLoading={isLoading}
+        onPickFolder={handlePickFolder}
+        onExitWidget={handleExitWidget}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen lg:h-screen bg-[#050505] text-[#F4F4F5] flex flex-col lg:overflow-hidden">
-      <TitleBar />
+      <TitleBar onOpenWidget={handleOpenWidget} />
 
       <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
         <HeaderBar

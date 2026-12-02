@@ -1,4 +1,4 @@
-import { Minus, Square, X } from 'lucide-react';
+import { Minus, PictureInPicture2, Square, X } from 'lucide-react';
 
 interface ElectronWindowApi {
   minimize?: () => void;
@@ -10,11 +10,15 @@ interface ElectronAwareWindow extends Window {
   electronAPI?: ElectronWindowApi;
 }
 
-export function TitleBar() {
+interface TitleBarProps {
+  onOpenWidget?: () => void;
+}
+
+export function TitleBar({ onOpenWidget }: TitleBarProps) {
   const electronApi = (window as ElectronAwareWindow).electronAPI;
 
   return (
-    <header className="h-8 shrink-0 bg-[#090A0D] border-b border-[#1A1D24] px-3.5 flex items-center justify-between select-none">
+    <header className="h-8 shrink-0 bg-[#090A0D] border-b border-[#1A1D24] px-3.5 flex items-center justify-between select-none app-region-drag">
       <div className="flex items-center gap-2">
         <svg
           width="16"
@@ -38,9 +42,21 @@ export function TitleBar() {
         <span className="text-[11px] font-mono-tabular text-[#6B7280] whitespace-nowrap">
           1.0.0v
         </span>
+
+        {onOpenWidget && (
+          <button
+            type="button"
+            onClick={onOpenWidget}
+            title="Перейти в режим віджета"
+            className="app-region-no-drag ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] border border-transparent hover:border-[#1E212B] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+          >
+            <PictureInPicture2 className="w-3 h-3 text-[#06B6D4]" strokeWidth={1.8} />
+            <span>Віджет</span>
+          </button>
+        )}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="app-region-no-drag flex items-center gap-1">
         <button
           type="button"
           onClick={() => electronApi?.minimize?.()}

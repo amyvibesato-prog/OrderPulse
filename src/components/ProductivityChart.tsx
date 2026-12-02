@@ -14,6 +14,7 @@ interface ProductivityChartProps {
   hasMissingTimestamps: boolean;
   hasData: boolean;
   isLoading: boolean;
+  compact?: boolean;
   onSelectBucket: (key: string | null) => void;
   onDrillDownDay: (isoDate: string) => void;
   onClearFocusedDay: () => void;
@@ -102,6 +103,7 @@ export function ProductivityChart({
   hasMissingTimestamps,
   hasData,
   isLoading,
+  compact = false,
   onSelectBucket,
   onDrillDownDay,
   onClearFocusedDay,
@@ -141,9 +143,11 @@ export function ProductivityChart({
     [buckets]
   );
 
-  const padding = { top: 20, right: 16, bottom: 30, left: 34 };
-  const plotWidth = Math.max(120, size.width - padding.left - padding.right);
-  const plotHeight = Math.max(100, size.height - padding.top - padding.bottom);
+  const padding = compact
+    ? { top: 14, right: 12, bottom: 24, left: 30 }
+    : { top: 20, right: 16, bottom: 30, left: 34 };
+  const plotWidth = Math.max(100, size.width - padding.left - padding.right);
+  const plotHeight = Math.max(70, size.height - padding.top - padding.bottom);
   const baselineY = padding.top + plotHeight;
 
   const maxBucketVal = useMemo(
@@ -232,55 +236,63 @@ export function ProductivityChart({
   return (
     <section
       aria-label="Динаміка закритих замовлень"
-      className="bg-[#0E1014] border border-[#1E212B] rounded-[9px] p-5 flex flex-col min-h-[300px] lg:min-h-0"
+      className={
+        compact
+          ? 'flex-1 min-h-0 flex flex-col px-2.5 pt-1.5 pb-1.5 overflow-hidden'
+          : 'bg-[#0E1014] border border-[#1E212B] rounded-[9px] p-5 flex flex-col min-h-[300px] lg:min-h-0'
+      }
     >
-      <div className="flex items-start justify-between gap-3 shrink-0">
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-[#F4F4F5] leading-snug">
-            Динаміка закритих замовлень
-          </h2>
-          <div className="mt-0.5 flex items-center gap-2 flex-wrap">
-            <span className="text-[12px] text-[#6B7280]">{subtitleRange}</span>
-            {hasMissingTimestamps && period === 'day' && (
-              <span className="text-[11px] text-[#8E95A5]">
-                · Час не вказано в нотатці
-              </span>
-            )}
+      {!compact && (
+        <div className="flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[#F4F4F5] leading-snug">
+              Динаміка закритих замовлень
+            </h2>
+            <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+              <span className="text-[12px] text-[#6B7280]">{subtitleRange}</span>
+              {hasMissingTimestamps && period === 'day' && (
+                <span className="text-[11px] text-[#8E95A5]">
+                  · Час не вказано в нотатці
+                </span>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end">
-          {period === 'day' && focusedDayDate && (
-            <button
-              type="button"
-              onClick={onClearFocusedDay}
-              title="Повернутися до останнього дня"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
-            >
-              <span>День: {formatDateUk(focusedDayDate)}</span>
-              <X className="w-3 h-3 text-[#06B6D4]" />
-            </button>
-          )}
-          {selectedBucketKey && (
-            <button
-              type="button"
-              onClick={() => onSelectBucket(null)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
-            >
-              <span>Скинути вибір</span>
-              <X className="w-3 h-3" />
-            </button>
-          )}
-          <div className="flex items-center gap-1.5 text-[12px] text-[#8E95A5] whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
-            <span>Закриті замовлення</span>
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap justify-end">
+            {period === 'day' && focusedDayDate && (
+              <button
+                type="button"
+                onClick={onClearFocusedDay}
+                title="Повернутися до останнього дня"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
+              >
+                <span>День: {formatDateUk(focusedDayDate)}</span>
+                <X className="w-3 h-3 text-[#06B6D4]" />
+              </button>
+            )}
+            {selectedBucketKey && (
+              <button
+                type="button"
+                onClick={() => onSelectBucket(null)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap"
+              >
+                <span>Скинути вибір</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 text-[12px] text-[#8E95A5] whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
+              <span>Закриті замовлення</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-[220px] mt-3 select-none"
+        className={`relative flex-1 select-none ${
+          compact ? 'min-h-0' : 'min-h-[220px] mt-3'
+        }`}
         onMouseLeave={() => setHoveredIdx(null)}
       >
         {isLoading ? (
@@ -519,16 +531,21 @@ export function ProductivityChart({
                     width={colWidth}
                     height={plotHeight + 24}
                     fill="transparent"
-                    className="cursor-pointer"
+                    className={compact ? 'cursor-default' : 'cursor-pointer'}
                     onMouseEnter={() => setHoveredIdx(idx)}
                     onMouseMove={() => {
                       if (hoveredIdx !== idx) setHoveredIdx(idx);
                     }}
-                    onClick={() =>
-                      onSelectBucket(selectedBucketKey === bucket.key ? null : bucket.key)
-                    }
+                    onClick={() => {
+                      if (!compact) {
+                        onSelectBucket(
+                          selectedBucketKey === bucket.key ? null : bucket.key
+                        );
+                      }
+                    }}
                     onDoubleClick={() => {
                       if (
+                        !compact &&
                         (period === 'week' || period === 'month') &&
                         bucket.startDate === bucket.endDate
                       ) {
@@ -571,7 +588,7 @@ export function ProductivityChart({
                     )
                   </span>
                 </div>
-                {activeBucket.defectsCount > 0 && (
+                {!compact && activeBucket.defectsCount > 0 && (
                   <div className="mt-0.5 text-[11px] text-[#D97706] tabular-nums">
                     Брак: {activeBucket.defectsCount}
                   </div>
