@@ -18,8 +18,15 @@ import type {
   ListScope,
   PeriodWindow,
   ToastMessage,
+  WarningOverridesMap,
 } from './types/orders';
 import { buildAnalytics } from './utils/analytics';
+import {
+  applyWarningOverrides,
+  loadWarningOverrides,
+  saveWarningOverrides,
+  WARNING_OVERRIDES_STORAGE_KEY,
+} from './utils/warningOverrides';
 
 function formatTimeHm(date: Date): string {
   const hh = String(date.getHours()).padStart(2, '0');
@@ -58,6 +65,19 @@ export default function App() {
   const [focusedDayDate, setFocusedDayDate] = useState<string | null>(null);
   const [showDefectsOnly, setShowDefectsOnly] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [warningOverrides, setWarningOverrides] = useState<WarningOverridesMap>(() =>
+    loadWarningOverrides()
+  );
+
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === WARNING_OVERRIDES_STORAGE_KEY) {
+        setWarningOverrides(loadWarningOverrides());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   const addToast = useCallback((text: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -127,6 +147,29 @@ export default function App() {
     [addToast, desktopApi]
   );
 
+  const handleOpenInObsidian = useCallback(
+    async (fileName: string) => {
+      if (desktopApi) {
+        const res = await desktopApi.openInObsidian(fileName);
+        if (!res.ok) {
+          addToast(res.error || 'Не вдалося відкрити файл в Obsidian');
+        }
+        return;
+      }
+
+      const uri = `obsidian://open?vault=Obsidian&file=${encodeURIComponent(
+        `Work/Замовлення/${fileName}`
+      )}`;
+      const link = document.createElement('a');
+      link.href = uri;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    },
+    [addToast, desktopApi]
+  );
+
   const handleRefresh = useCallback(async () => {
     if (activeAdapter.getSourceLabel() === 'Папку не обрано') {
       await handlePickFolder();
@@ -141,14 +184,56 @@ export default function App() {
     setFocusedDayDate(null);
   }, []);
 
-  const analytics = useMemo(
-    () => buildAnalytics(days, period, countMode, focusedDayDate),
-    [days, period, countMode, focusedDayDate]
+  const {
+    resolvedDays,
+    activeWarnings,
+    ignoredWarnings,
+    acceptedWarnings,
+  } = useMemo(
+    () => applyWarningOverrides(days, warningOverrides),
+    [days, warningOverrides]
   );
 
-  const parseWarnings = useMemo(
-    () => days.flatMap((day) => day.warnings),
-    [days]
+  const analytics = useMemo(
+    () => buildAnalytics(resolvedDays, period, countMode, focusedDayDate),
+    [resolvedDays, period, countMode, focusedDayDate]
+  );
+
+  const handleIgnoreWarning = useCallback(
+    (warningKey: string) => {
+      setWarningOverrides((prev) => {
+        const next: WarningOverridesMap = { ...prev, [warningKey]: 'ignored' };
+        saveWarningOverrides(next);
+        return next;
+      });
+      addToast('Запис перенесено в ігноровані');
+    },
+    [addToast]
+  );
+
+  const handleAcceptWarning = useCallback(
+    (warningKey: string) => {
+      setWarningOverrides((prev) => {
+        const next: WarningOverridesMap = { ...prev, [warningKey]: 'accepted' };
+        saveWarningOverrides(next);
+        return next;
+      });
+      addToast('Запис прийнято в статистику');
+    },
+    [addToast]
+  );
+
+  const handleResetWarning = useCallback(
+    (warningKey: string) => {
+      setWarningOverrides((prev) => {
+        const next: WarningOverridesMap = { ...prev };
+        delete next[warningKey];
+        saveWarningOverrides(next);
+        return next;
+      });
+      addToast('Запис повернуто в попередження');
+    },
+    [addToast]
   );
 
   const selectedBucket = useMemo(() => {
@@ -218,7 +303,7 @@ export default function App() {
   if (isWidgetMode) {
     return (
       <DesktopWidgetView
-        days={days}
+        days={resolvedDays}
         isLoading={isLoading}
         onPickFolder={handlePickFolder}
         onExitWidget={handleExitWidget}
@@ -233,16 +318,22 @@ export default function App() {
       <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
         <HeaderBar
           sourceLabel={sourceLabel}
-          totalDaysCount={days.length}
+          totalDaysCount={resolvedDays.length}
           lastUpdatedLabel={lastUpdatedLabel}
           period={period}
           countMode={countMode}
-          warnings={parseWarnings}
+          warnings={activeWarnings}
+          ignoredWarnings={ignoredWarnings}
+          acceptedWarnings={acceptedWarnings}
           isLoading={isLoading}
           onPickFolder={handlePickFolder}
           onRefresh={handleRefresh}
           onPeriodChange={handlePeriodChange}
           onCountModeChange={setCountMode}
+          onIgnoreWarning={handleIgnoreWarning}
+          onAcceptWarning={handleAcceptWarning}
+          onResetWarning={handleResetWarning}
+          onOpenInObsidian={handleOpenInObsidian}
         />
 
         {errorMsg && (
@@ -289,7 +380,7 @@ export default function App() {
           />
 
           <OrdersListPanel
-            allDays={days}
+            allDays={resolvedDays}
             periodDays={analytics.periodDays}
             referenceEndDate={analytics.referenceEndDate}
             countMode={countMode}

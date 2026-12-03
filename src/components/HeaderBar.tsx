@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Folder, RefreshCw, X } from 'lucide-react';
+import { Check, ExternalLink, EyeOff, Folder, RefreshCw, RotateCcw, X } from 'lucide-react';
 import type { CountMode, ParseWarning, PeriodWindow } from '../types/orders';
-import { formatPluralUk } from '../utils/ordersParser';
+import { formatOrderCode, formatPluralUk } from '../utils/ordersParser';
+
+type WarningsTab = 'active' | 'ignored' | 'accepted';
 
 interface HeaderBarProps {
   sourceLabel: string;
@@ -10,11 +12,17 @@ interface HeaderBarProps {
   period: PeriodWindow;
   countMode: CountMode;
   warnings: ParseWarning[];
+  ignoredWarnings: ParseWarning[];
+  acceptedWarnings: ParseWarning[];
   isLoading: boolean;
   onPickFolder: () => void;
   onRefresh: () => void;
   onPeriodChange: (period: PeriodWindow) => void;
   onCountModeChange: (mode: CountMode) => void;
+  onIgnoreWarning: (warningKey: string) => void;
+  onAcceptWarning: (warningKey: string) => void;
+  onResetWarning: (warningKey: string) => void;
+  onOpenInObsidian: (fileName: string) => void;
 }
 
 const PERIOD_OPTIONS: { value: PeriodWindow; label: string }[] = [
@@ -33,20 +41,40 @@ export function HeaderBar({
   period,
   countMode,
   warnings,
+  ignoredWarnings,
+  acceptedWarnings,
   isLoading,
   onPickFolder,
   onRefresh,
   onPeriodChange,
   onCountModeChange,
+  onIgnoreWarning,
+  onAcceptWarning,
+  onResetWarning,
+  onOpenInObsidian,
 }: HeaderBarProps) {
   const [isWarningsOpen, setIsWarningsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<WarningsTab>('active');
   const warningsCount = warnings.length;
+  const resolvedCount = ignoredWarnings.length + acceptedWarnings.length;
+  const totalTrackedWarnings = warningsCount + resolvedCount;
 
   useEffect(() => {
-    if (warningsCount === 0 && isWarningsOpen) {
+    if (totalTrackedWarnings === 0 && isWarningsOpen) {
       setIsWarningsOpen(false);
     }
-  }, [warningsCount, isWarningsOpen]);
+  }, [totalTrackedWarnings, isWarningsOpen]);
+
+  const handleOpenWarnings = () => {
+    if (warningsCount > 0) {
+      setActiveTab('active');
+    } else if (ignoredWarnings.length > 0) {
+      setActiveTab('ignored');
+    } else {
+      setActiveTab('accepted');
+    }
+    setIsWarningsOpen(true);
+  };
 
   useEffect(() => {
     if (!isWarningsOpen) return;
@@ -102,10 +130,10 @@ export function HeaderBar({
               />
             </button>
 
-            {warningsCount > 0 && (
+            {warningsCount > 0 ? (
               <button
                 type="button"
-                onClick={() => setIsWarningsOpen(true)}
+                onClick={handleOpenWarnings}
                 title="Переглянути попередження парсера"
                 aria-label={`Попередження парсера: ${warningsCount}`}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-mono-tabular font-medium text-[#D97706] border border-[#D97706]/35 bg-[#D97706]/10 hover:bg-[#D97706]/20 transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D97706]"
@@ -113,7 +141,18 @@ export function HeaderBar({
                 <span aria-hidden="true">⚠</span>
                 <span>{warningsCount}</span>
               </button>
-            )}
+            ) : resolvedCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleOpenWarnings}
+                title="Ігноровані та прийняті записи парсера"
+                aria-label={`Опрацьовані записи парсера: ${resolvedCount}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-mono-tabular font-medium text-[#8E95A5] border border-[#1E212B] bg-[#0E1014] hover:text-[#F4F4F5] hover:border-[#2C3140] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+              >
+                <EyeOff className="w-3 h-3 text-[#D97706]" />
+                <span>{resolvedCount}</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -176,7 +215,7 @@ export function HeaderBar({
       </div>
     </div>
 
-      {isWarningsOpen && warningsCount > 0 && (
+      {isWarningsOpen && totalTrackedWarnings > 0 && (
         <div
           role="dialog"
           aria-modal="true"
@@ -186,7 +225,7 @@ export function HeaderBar({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[600px] max-h-[75vh] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-[660px] max-h-[78vh] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -197,7 +236,7 @@ export function HeaderBar({
                   id="parse-warnings-title"
                   className="text-[14px] font-semibold text-[#F4F4F5] truncate tabular-nums"
                 >
-                  Попередження парсера ({warningsCount})
+                  Попередження парсера
                 </h2>
               </div>
               <button
@@ -210,32 +249,205 @@ export function HeaderBar({
               </button>
             </div>
 
+            <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-[#181B23] bg-[#090A0D] shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('active')}
+                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium font-mono-tabular transition-colors ${
+                  activeTab === 'active'
+                    ? 'bg-[#D97706]/15 text-[#F59E0B] border border-[#D97706]/40'
+                    : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                }`}
+              >
+                Помилки ({warningsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('ignored')}
+                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium font-mono-tabular transition-colors ${
+                  activeTab === 'ignored'
+                    ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                    : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                }`}
+              >
+                Ігноровані ({ignoredWarnings.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('accepted')}
+                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium font-mono-tabular transition-colors ${
+                  activeTab === 'accepted'
+                    ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/35'
+                    : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                }`}
+              >
+                Прийняті ({acceptedWarnings.length})
+              </button>
+            </div>
+
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar divide-y divide-[#181B23] px-4 py-1">
-              {warnings.map((warning) => (
-                <div key={warning.id} className="py-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="font-mono-tabular font-medium text-[#F4F4F5] truncate">
-                      {warning.fileName}
-                    </span>
-                    {warning.lineNumber !== null && (
-                      <span className="font-mono-tabular text-[#8E95A5] shrink-0">
-                        рядок {warning.lineNumber}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[12.5px] text-[#D4D4D8] leading-snug">
-                    {warning.reason}
-                  </p>
-                  {warning.rawLine && (
-                    <div
-                      title={warning.rawLine}
-                      className="bg-[#050505] border border-[#181B23] rounded-[6px] px-2.5 py-1 font-mono text-[11.5px] text-[#8E95A5] truncate"
-                    >
-                      {warning.rawLine}
+              {(() => {
+                const list =
+                  activeTab === 'active'
+                    ? warnings
+                    : activeTab === 'ignored'
+                      ? ignoredWarnings
+                      : acceptedWarnings;
+
+                if (list.length === 0) {
+                  return (
+                    <div className="py-10 text-center text-[12.5px] text-[#6B7280]">
+                      {activeTab === 'active'
+                        ? 'Активних попереджень немає'
+                        : activeTab === 'ignored'
+                          ? 'Список ігнорованих записів порожній'
+                          : 'Немає прийнятих вручну записів'}
                     </div>
-                  )}
-                </div>
-              ))}
+                  );
+                }
+
+                return list.map((warning) => {
+                  const candidateEntries = warning.candidateEntries ?? [];
+                  const canAccept = candidateEntries.length > 0;
+                  return (
+                    <div key={warning.key} className="py-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[12px] flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono-tabular font-medium text-[#F4F4F5] truncate">
+                            {warning.fileName}
+                          </span>
+                          {warning.lineNumber !== null && (
+                            <span className="font-mono-tabular text-[#8E95A5] shrink-0">
+                              рядок {warning.lineNumber}
+                            </span>
+                          )}
+                          {activeTab === 'accepted' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10.5px] font-medium text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/30">
+                              В статистиці
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpenInObsidian(warning.fileName)}
+                            title="Відкрити файл у Obsidian"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#06B6D4] border border-[#06B6D4]/35 bg-[#06B6D4]/10 hover:bg-[#06B6D4]/20 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Перейти</span>
+                          </button>
+
+                          {activeTab === 'active' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onIgnoreWarning(warning.key)}
+                                title="Ігнорувати — перенести до списку ігнорованих"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#F59E0B] border border-[#D97706]/45 bg-[#D97706]/12 hover:bg-[#D97706]/25 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D97706]"
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
+                                <span>Ігнорувати</span>
+                              </button>
+                              {canAccept && (
+                                <button
+                                  type="button"
+                                  onClick={() => onAcceptWarning(warning.key)}
+                                  title="Прийняти як звичайне замовлення в статистику"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#10B981] border border-[#10B981]/35 bg-[#10B981]/10 hover:bg-[#10B981]/20 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981]"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Прийняти</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+
+                          {activeTab === 'ignored' && (
+                            <>
+                              {canAccept && (
+                                <button
+                                  type="button"
+                                  onClick={() => onAcceptWarning(warning.key)}
+                                  title="Прийняти як звичайне замовлення в статистику"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#10B981] border border-[#10B981]/35 bg-[#10B981]/10 hover:bg-[#10B981]/20 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981]"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Прийняти</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onResetWarning(warning.key)}
+                                title="Повернути в список попереджень"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#8E95A5] border border-[#1E212B] bg-[#151820] hover:text-[#F4F4F5] hover:border-[#2C3140] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Повернути</span>
+                              </button>
+                            </>
+                          )}
+
+                          {activeTab === 'accepted' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onIgnoreWarning(warning.key)}
+                                title="Ігнорувати — прибрати зі статистики"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#F59E0B] border border-[#D97706]/45 bg-[#D97706]/12 hover:bg-[#D97706]/25 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D97706]"
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
+                                <span>Ігнорувати</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onResetWarning(warning.key)}
+                                title="Повернути в список попереджень"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#8E95A5] border border-[#1E212B] bg-[#151820] hover:text-[#F4F4F5] hover:border-[#2C3140] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Повернути</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-[12.5px] text-[#D4D4D8] leading-snug">
+                        {warning.reason}
+                      </p>
+
+                      {warning.rawLine && (
+                        <div
+                          title={warning.rawLine}
+                          className="bg-[#050505] border border-[#181B23] rounded-[6px] px-2.5 py-1 font-mono text-[11.5px] text-[#8E95A5] truncate"
+                        >
+                          {warning.rawLine}
+                        </div>
+                      )}
+
+                      {candidateEntries.length > 1 && (
+                        <p className="text-[11.5px] text-[#8E95A5] font-mono-tabular">
+                          Під заголовком{' '}
+                          {formatPluralUk(
+                            candidateEntries.length,
+                            'позиція',
+                            'позиції',
+                            'позицій'
+                          )}
+                          :{' '}
+                          {candidateEntries
+                            .slice(0, 4)
+                            .map((entry) => formatOrderCode(entry))
+                            .join(', ')}
+                          {candidateEntries.length > 4 ? '…' : ''}
+                        </p>
+                      )}
+                    </div>
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>

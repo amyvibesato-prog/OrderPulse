@@ -10,13 +10,25 @@ export interface OrderEntry {
   isDefect: boolean;
 }
 
+export type ParseWarningKind =
+  | 'invalid_entry_format'
+  | 'unknown_section'
+  | 'section_typo';
+
+export type WarningResolution = 'ignored' | 'accepted';
+
+export type WarningOverridesMap = Record<string, WarningResolution>;
+
 export interface ParseWarning {
   id: string;
+  key: string;
+  kind: ParseWarningKind;
   fileName: string;
   date: string;
   lineNumber: number | null;
   reason: string;
   rawLine: string | null;
+  candidateEntries?: OrderEntry[];
 }
 
 export interface DayRecord {

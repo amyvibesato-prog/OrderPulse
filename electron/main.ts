@@ -563,6 +563,27 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('orders:open-in-obsidian', async (_event, fileName: string) => {
+    const safeName = typeof fileName === 'string' ? path.basename(fileName.trim()) : '';
+    if (!safeName || !ORDER_FILE_REGEX.test(safeName)) {
+      return { ok: false, error: 'Некоректне ім’я файлу нотатки.' };
+    }
+    try {
+      const fullPath = path.join(activeFolderPath, safeName);
+      if (!fsSync.existsSync(fullPath)) {
+        return { ok: false, error: 'Файл нотатки не знайдено.' };
+      }
+      const uri = `obsidian://open?path=${encodeURIComponent(fullPath)}`;
+      await shell.openExternal(uri);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Не вдалося відкрити файл в Obsidian.',
+      };
+    }
+  });
+
   ipcMain.handle('widget:get-state', () => {
     return getCurrentWidgetPublicState();
   });

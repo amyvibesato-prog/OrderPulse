@@ -25,6 +25,7 @@ const electronAPI: OrderPulseDesktopApi = {
     };
   },
   openNetworkPath: (targetPath: string) => ipcRenderer.invoke('orders:open-path', targetPath),
+  openInObsidian: (fileName: string) => ipcRenderer.invoke('orders:open-in-obsidian', fileName),
 
   getWidgetState: () => ipcRenderer.invoke('widget:get-state'),
   toggleWidget: () => ipcRenderer.invoke('widget:toggle'),

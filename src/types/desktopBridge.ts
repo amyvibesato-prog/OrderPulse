@@ -31,6 +31,7 @@ export interface OrderPulseDesktopApi {
   readAllOrderFiles: () => Promise<RawOrderFile[]>;
   onOrdersChanged: (callback: () => void) => () => void;
   openNetworkPath: (targetPath: string) => Promise<OpenPathResult>;
+  openInObsidian: (fileName: string) => Promise<OpenPathResult>;
 
   getWidgetState: () => Promise<WidgetPublicState>;
   toggleWidget: () => Promise<WidgetPublicState>;
