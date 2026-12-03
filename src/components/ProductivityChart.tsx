@@ -109,6 +109,7 @@ export function ProductivityChart({
   onClearFocusedDay,
 }: ProductivityChartProps) {
   const gradientId = useId();
+  const defectGradientId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 580, height: 280 });
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -142,6 +143,12 @@ export function ProductivityChart({
     () => buckets.reduce((sum, b) => sum + b.value, 0),
     [buckets]
   );
+  const totalDefects = useMemo(
+    () => buckets.reduce((sum, b) => sum + b.defectsCount, 0),
+    [buckets]
+  );
+  const totalActivity = totalValue + totalDefects;
+  const hasDefectsInBuckets = totalDefects > 0;
 
   const padding = compact
     ? { top: 14, right: 12, bottom: 24, left: 30 }
@@ -151,7 +158,11 @@ export function ProductivityChart({
   const baselineY = padding.top + plotHeight;
 
   const maxBucketVal = useMemo(
-    () => buckets.reduce((max, b) => (b.value > max ? b.value : max), 0),
+    () =>
+      buckets.reduce(
+        (max, b) => Math.max(max, b.value, b.defectsCount),
+        0
+      ),
     [buckets]
   );
   const yMax = computeNiceYMax(maxBucketVal);
@@ -169,6 +180,19 @@ export function ProductivityChart({
     });
   }, [buckets, baselineY, yMax, plotHeight, padding.left, plotWidth]);
 
+  const defectPoints: Point[] = useMemo(() => {
+    if (buckets.length === 0) return [];
+    if (buckets.length === 1) {
+      const y = baselineY - (buckets[0].defectsCount / yMax) * plotHeight;
+      return [{ x: padding.left + plotWidth / 2, y }];
+    }
+    return buckets.map((bucket, idx) => {
+      const x = padding.left + (idx / (buckets.length - 1)) * plotWidth;
+      const y = baselineY - (bucket.defectsCount / yMax) * plotHeight;
+      return { x, y };
+    });
+  }, [buckets, baselineY, yMax, plotHeight, padding.left, plotWidth]);
+
   const linePath = useMemo(() => buildSmoothSvgPath(points), [points]);
   const areaPath = useMemo(() => {
     if (points.length < 2) return '';
@@ -178,6 +202,19 @@ export function ProductivityChart({
       2
     )} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
   }, [points, linePath, baselineY]);
+
+  const defectLinePath = useMemo(
+    () => (hasDefectsInBuckets ? buildSmoothSvgPath(defectPoints) : ''),
+    [hasDefectsInBuckets, defectPoints]
+  );
+  const defectAreaPath = useMemo(() => {
+    if (!hasDefectsInBuckets || defectPoints.length < 2) return '';
+    const first = defectPoints[0];
+    const last = defectPoints[defectPoints.length - 1];
+    return `${defectLinePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(
+      2
+    )} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
+  }, [hasDefectsInBuckets, defectPoints, defectLinePath, baselineY]);
 
   const yTicks = useMemo(() => {
     return [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
@@ -199,6 +236,7 @@ export function ProductivityChart({
   const activeIdx = hoveredIdx !== null ? hoveredIdx : null;
   const activeBucket = activeIdx !== null ? buckets[activeIdx] : null;
   const activePoint = activeIdx !== null ? points[activeIdx] : null;
+  const activeDefectPoint = activeIdx !== null ? defectPoints[activeIdx] : null;
 
   const isSingleSummaryBar =
     period === 'day' && buckets.length === 1 && buckets[0].hasMissingTime;
@@ -280,9 +318,15 @@ export function ProductivityChart({
                 <X className="w-3 h-3" />
               </button>
             )}
-            <div className="flex items-center gap-1.5 text-[12px] text-[#8E95A5] whitespace-nowrap">
-              <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
-              <span>Закриті замовлення</span>
+            <div className="flex items-center gap-3 text-[12px] text-[#8E95A5] whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
+                <span>Закриті замовлення</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>Брак</span>
+              </span>
             </div>
           </div>
         </div>
@@ -299,7 +343,7 @@ export function ProductivityChart({
           <div className="w-full h-full flex items-center justify-center">
             <div className="w-full h-full rounded-md bg-[#151820]/40 animate-pulse" />
           </div>
-        ) : totalValue === 0 ? (
+        ) : totalActivity === 0 ? (
           <div className="w-full h-full flex flex-col items-center justify-center text-center px-4">
             <p className="text-[13px] font-medium text-[#8E95A5]">
               {hasData
@@ -326,6 +370,10 @@ export function ProductivityChart({
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="rgba(6, 182, 212, 0.28)" />
                   <stop offset="100%" stopColor="rgba(6, 182, 212, 0.0)" />
+                </linearGradient>
+                <linearGradient id={defectGradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="rgba(245, 158, 11, 0.24)" />
+                  <stop offset="100%" stopColor="rgba(245, 158, 11, 0.0)" />
                 </linearGradient>
               </defs>
 
@@ -357,16 +405,30 @@ export function ProductivityChart({
               {/* Single summary bar fallback when day entries have no timestamps */}
               {isSingleSummaryBar ? (
                 <g>
-                  <rect
-                    x={points[0].x - 28}
-                    y={points[0].y}
-                    width={56}
-                    height={Math.max(2, baselineY - points[0].y)}
-                    rx={5}
-                    fill={`url(#${gradientId})`}
-                    stroke="#06B6D4"
-                    strokeWidth={1.5}
-                  />
+                  {buckets[0].value > 0 && (
+                    <rect
+                      x={hasDefectsInBuckets ? points[0].x - 42 : points[0].x - 28}
+                      y={points[0].y}
+                      width={hasDefectsInBuckets ? 38 : 56}
+                      height={Math.max(2, baselineY - points[0].y)}
+                      rx={5}
+                      fill={`url(#${gradientId})`}
+                      stroke="#06B6D4"
+                      strokeWidth={1.5}
+                    />
+                  )}
+                  {hasDefectsInBuckets && defectPoints[0] && (
+                    <rect
+                      x={buckets[0].value > 0 ? defectPoints[0].x + 4 : defectPoints[0].x - 28}
+                      y={defectPoints[0].y}
+                      width={buckets[0].value > 0 ? 38 : 56}
+                      height={Math.max(2, baselineY - defectPoints[0].y)}
+                      rx={5}
+                      fill={`url(#${defectGradientId})`}
+                      stroke="#F59E0B"
+                      strokeWidth={1.5}
+                    />
+                  )}
                 </g>
               ) : (
                 <>
@@ -376,6 +438,19 @@ export function ProductivityChart({
                       d={linePath}
                       fill="none"
                       stroke="#06B6D4"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {defectAreaPath && (
+                    <path d={defectAreaPath} fill={`url(#${defectGradientId})`} />
+                  )}
+                  {defectLinePath && (
+                    <path
+                      d={defectLinePath}
+                      fill="none"
+                      stroke="#F59E0B"
                       strokeWidth={2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -445,6 +520,24 @@ export function ProductivityChart({
                     stroke="#06B6D4"
                     strokeWidth={2.5}
                   />
+                  {hasDefectsInBuckets && defectPoints[pinnedIdx] && (
+                    <>
+                      <circle
+                        cx={defectPoints[pinnedIdx].x}
+                        cy={defectPoints[pinnedIdx].y}
+                        r={6.5}
+                        fill="rgba(245, 158, 11, 0.2)"
+                      />
+                      <circle
+                        cx={defectPoints[pinnedIdx].x}
+                        cy={defectPoints[pinnedIdx].y}
+                        r={4}
+                        fill="#0E1014"
+                        stroke="#F59E0B"
+                        strokeWidth={2.2}
+                      />
+                    </>
+                  )}
                 </g>
               )}
 
@@ -473,6 +566,24 @@ export function ProductivityChart({
                     stroke="#06B6D4"
                     strokeWidth={2.5}
                   />
+                  {hasDefectsInBuckets && activeDefectPoint && (
+                    <>
+                      <circle
+                        cx={activeDefectPoint.x}
+                        cy={activeDefectPoint.y}
+                        r={8}
+                        fill="rgba(245, 158, 11, 0.22)"
+                      />
+                      <circle
+                        cx={activeDefectPoint.x}
+                        cy={activeDefectPoint.y}
+                        r={4}
+                        fill="#0E1014"
+                        stroke="#F59E0B"
+                        strokeWidth={2.2}
+                      />
+                    </>
+                  )}
                 </g>
               )}
 
@@ -588,9 +699,10 @@ export function ProductivityChart({
                     )
                   </span>
                 </div>
-                {!compact && activeBucket.defectsCount > 0 && (
-                  <div className="mt-0.5 text-[11px] text-[#D97706] tabular-nums">
-                    Брак: {activeBucket.defectsCount}
+                {activeBucket.defectsCount > 0 && (
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium text-[#F59E0B] tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                    <span>Брак: {activeBucket.defectsCount}</span>
                   </div>
                 )}
               </div>

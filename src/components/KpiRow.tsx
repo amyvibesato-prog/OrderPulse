@@ -35,7 +35,7 @@ export function KpiRow({
 
   const avgFormatted = kpi.avgPerWorkingDay.toFixed(1);
   const defectsPctFormatted = kpi.defectsPct.toFixed(1);
-  const isDefectsInteractive = kpi.defectsTotal > 0 || showDefectsOnly;
+  const isDefectsInteractive = true;
 
   if (isLoading) {
     return (

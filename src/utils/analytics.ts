@@ -120,20 +120,20 @@ export function getReferenceEndDate(days: DayRecord[]): string {
   if (days.length === 0) {
     return getTodayIsoLocal();
   }
-  let latestWithOrders: string | null = null;
+  let latestWithActivity: string | null = null;
   let latestAny = days[0].date;
   for (const day of days) {
     if (day.date > latestAny) {
       latestAny = day.date;
     }
     if (
-      day.positionCount > 0 &&
-      (latestWithOrders === null || day.date > latestWithOrders)
+      (day.positionCount > 0 || day.defects.length > 0) &&
+      (latestWithActivity === null || day.date > latestWithActivity)
     ) {
-      latestWithOrders = day.date;
+      latestWithActivity = day.date;
     }
   }
-  return latestWithOrders ?? latestAny;
+  return latestWithActivity ?? latestAny;
 }
 
 function getPeriodDateBounds(
@@ -290,7 +290,9 @@ export function buildAnalytics(
       ? Math.round(((totalClosed - prevTotalClosed) / prevTotalClosed) * 100)
       : null;
 
-  const workingDays = periodDays.filter((d) => d.positionCount > 0);
+  const workingDays = periodDays.filter(
+    (d) => d.positionCount > 0 || d.defects.length > 0
+  );
   const workingDaysCount = workingDays.length;
   const avgPerWorkingDay =
     workingDaysCount > 0 ? Math.round((totalClosed / workingDaysCount) * 10) / 10 : 0;
@@ -316,7 +318,7 @@ export function buildAnalytics(
 
   if (period === 'day') {
     const dayRecord = dayMap.get(endDate);
-    if (!dayRecord || dayRecord.orders.length === 0) {
+    if (!dayRecord || (dayRecord.orders.length === 0 && dayRecord.defects.length === 0)) {
       for (let h = 8; h <= 19; h += 1) {
         const hh = String(h).padStart(2, '0');
         buckets.push({
@@ -333,8 +335,9 @@ export function buildAnalytics(
         });
       }
     } else {
-      const timedOrders = dayRecord.orders.filter((o) => o.time !== null);
-      if (timedOrders.length === 0) {
+      const allDayEntries = [...dayRecord.orders, ...dayRecord.defects];
+      const timedEntries = allDayEntries.filter((o) => o.time !== null);
+      if (timedEntries.length === 0) {
         hasMissingTimestamps = true;
         buckets.push({
           key: `${endDate}-all`,
@@ -352,12 +355,12 @@ export function buildAnalytics(
           hasMissingTime: true,
         });
       } else {
-        if (timedOrders.length < dayRecord.orders.length) {
+        if (timedEntries.length < allDayEntries.length) {
           hasMissingTimestamps = true;
         }
         let minHour = 8;
         let maxHour = 19;
-        for (const o of timedOrders) {
+        for (const o of timedEntries) {
           const hour = Number(o.time!.split(':')[0]);
           if (!Number.isNaN(hour)) {
             if (hour < minHour) minHour = hour;
@@ -398,7 +401,7 @@ export function buildAnalytics(
     for (let i = 0; i < totalDays; i += 1) {
       const iso = addDays(startDate, i);
       const record = dayMap.get(iso);
-      if (!record || record.positionCount === 0) {
+      if (!record || (record.positionCount === 0 && record.defects.length === 0)) {
         continue;
       }
 

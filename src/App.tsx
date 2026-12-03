@@ -390,7 +390,7 @@ export default function App() {
             isLoading={isLoading}
             onScopeChange={handleScopeChange}
             onClearBucket={() => setSelectedBucketKey(null)}
-            onClearDefects={() => setShowDefectsOnly(false)}
+            onSetShowDefectsOnly={setShowDefectsOnly}
             onPickFolder={handlePickFolder}
             onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
             onCopySuccess={addToast}

@@ -25,7 +25,7 @@ interface OrdersListPanelProps {
   isLoading: boolean;
   onScopeChange: (scope: ListScope) => void;
   onClearBucket: () => void;
-  onClearDefects: () => void;
+  onSetShowDefectsOnly: (showDefects: boolean) => void;
   onPickFolder: () => void;
   onOpenPath?: (path: string) => void;
   onCopySuccess: (message: string) => void;
@@ -129,7 +129,7 @@ export function OrdersListPanel({
   isLoading,
   onScopeChange,
   onClearBucket,
-  onClearDefects,
+  onSetShowDefectsOnly,
   onPickFolder,
   onOpenPath,
   onCopySuccess,
@@ -171,31 +171,40 @@ export function OrdersListPanel({
     );
   }, [allDays, periodDays, listScope, selectedBucket]);
 
-  const totalInScopeCount = useMemo(() => {
-    return scopedDays.reduce((sum, day) => {
-      const sourceEntries = showDefectsOnly ? day.defects : day.orders;
+  const { ordersInScopeCount, defectsInScopeCount } = useMemo(() => {
+    let ordersCount = 0;
+    let defectsCount = 0;
+
+    for (const day of scopedDays) {
       if (selectedBucket?.hour !== undefined) {
-        const hourEntries = sourceEntries.filter(
+        const hourOrders = day.orders.filter(
           (o) => o.time && Number(o.time.split(':')[0]) === selectedBucket.hour
         );
-        return (
-          sum +
-          (countMode === 'positions'
-            ? hourEntries.length
-            : new Set(hourEntries.map((o) => o.orderNumber)).size)
+        const hourDefects = day.defects.filter(
+          (o) => o.time && Number(o.time.split(':')[0]) === selectedBucket.hour
         );
+        ordersCount +=
+          countMode === 'positions'
+            ? hourOrders.length
+            : new Set(hourOrders.map((o) => o.orderNumber)).size;
+        defectsCount +=
+          countMode === 'positions'
+            ? hourDefects.length
+            : new Set(hourDefects.map((o) => o.orderNumber)).size;
+      } else {
+        ordersCount +=
+          countMode === 'positions' ? day.positionCount : day.uniqueOrderCount;
+        defectsCount +=
+          countMode === 'positions'
+            ? day.defects.length
+            : new Set(day.defects.map((o) => o.orderNumber)).size;
       }
-      if (showDefectsOnly) {
-        return (
-          sum +
-          (countMode === 'positions'
-            ? sourceEntries.length
-            : new Set(sourceEntries.map((o) => o.orderNumber)).size)
-        );
-      }
-      return sum + (countMode === 'positions' ? day.positionCount : day.uniqueOrderCount);
-    }, 0);
-  }, [scopedDays, selectedBucket, countMode, showDefectsOnly]);
+    }
+
+    return { ordersInScopeCount: ordersCount, defectsInScopeCount: defectsCount };
+  }, [scopedDays, selectedBucket, countMode]);
+
+  const totalInScopeCount = showDefectsOnly ? defectsInScopeCount : ordersInScopeCount;
 
   const { daySections, filteredCount, totalRenderedRows } = useMemo(() => {
     const sections: DaySection[] = [];
@@ -390,6 +399,7 @@ export function OrdersListPanel({
     trimmedQuery && filteredCount !== totalInScopeCount
       ? `${filteredCount} / ${totalInScopeCount}`
       : `${filteredCount}`;
+  void countBadgeText;
 
   return (
     <section
@@ -399,24 +409,49 @@ export function OrdersListPanel({
       {/* Card Header */}
       <div className="flex items-center justify-between gap-2.5 shrink-0 flex-wrap">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <h2 className="text-[15px] font-semibold text-[#F4F4F5] leading-snug whitespace-nowrap">
-            Закриті замовлення
-          </h2>
-          <span className="px-2 py-0.5 rounded-[6px] bg-[#151820] border border-[#1E212B] text-[12px] font-mono-tabular text-[#8E95A5]">
-            {countBadgeText}
-          </span>
-
-          {showDefectsOnly && (
+          <div
+            role="tablist"
+            aria-label="Тип записів"
+            className="inline-flex items-center bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 shrink-0"
+          >
             <button
               type="button"
-              onClick={onClearDefects}
-              title="Скинути фільтр браку"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[rgba(217,119,6,0.14)] border border-[rgba(217,119,6,0.4)] text-[11.5px] font-medium text-[#FBBF24] hover:bg-[rgba(217,119,6,0.22)] transition-colors duration-150"
+              role="tab"
+              aria-selected={!showDefectsOnly}
+              onClick={() => onSetShowDefectsOnly(false)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12.5px] font-medium rounded-[6px] whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                !showDefectsOnly
+                  ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                  : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+              }`}
             >
-              <span>Брак</span>
-              <X className="w-3 h-3 text-[#FBBF24]" />
+              <span>Замовлення</span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {!showDefectsOnly && trimmedQuery && filteredCount !== totalInScopeCount
+                  ? `${filteredCount}/${ordersInScopeCount}`
+                  : ordersInScopeCount}
+              </span>
             </button>
-          )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showDefectsOnly}
+              onClick={() => onSetShowDefectsOnly(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12.5px] font-medium rounded-[6px] whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                showDefectsOnly
+                  ? 'bg-[rgba(245,158,11,0.14)] text-[#FBBF24] border border-[rgba(245,158,11,0.4)]'
+                  : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+              <span>Брак</span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {showDefectsOnly && trimmedQuery && filteredCount !== totalInScopeCount
+                  ? `${filteredCount}/${defectsInScopeCount}`
+                  : defectsInScopeCount}
+              </span>
+            </button>
+          </div>
 
           {pinnedChipLabel && (
             <button
@@ -478,8 +513,12 @@ export function OrdersListPanel({
               searchInputRef.current?.blur();
             }
           }}
-          placeholder="Пошук за номером, клієнтом або шляхом... (Ctrl+F)"
-          aria-label="Пошук замовлень"
+          placeholder={
+            showDefectsOnly
+              ? 'Пошук по браку за номером, клієнтом або шляхом... (Ctrl+F)'
+              : 'Пошук за номером, клієнтом або шляхом... (Ctrl+F)'
+          }
+          aria-label={showDefectsOnly ? 'Пошук браку' : 'Пошук замовлень'}
           className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#06B6D4] rounded-[7px] pl-8 pr-8 py-1.5 text-[12.5px] text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none transition-colors duration-150"
         />
         {searchQuery && (
@@ -553,7 +592,7 @@ export function OrdersListPanel({
                   {showDefectsOnly && (
                     <button
                       type="button"
-                      onClick={onClearDefects}
+                      onClick={() => onSetShowDefectsOnly(false)}
                       className="px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[rgba(217,119,6,0.14)] border border-[rgba(217,119,6,0.4)] text-[#FBBF24] hover:bg-[rgba(217,119,6,0.22)] transition-colors"
                     >
                       Показати закриті замовлення
