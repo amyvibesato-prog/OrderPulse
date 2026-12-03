@@ -7,6 +7,7 @@ import path from 'node:path';
 import type {
   AutomationConfig,
   CaptureTarget,
+  CreateFoldersPayload,
   QuickCapturePayload,
   UpdaterState,
 } from '../src/types/desktopBridge';
@@ -58,6 +59,8 @@ let mainWindow: BrowserWindow | null = null;
 let widgetWindow: BrowserWindow | null = null;
 let captureWindow: BrowserWindow | null = null;
 let pendingCapturePayload: QuickCapturePayload | null = null;
+let createFoldersWindow: BrowserWindow | null = null;
+let pendingCreateFoldersPayload: CreateFoldersPayload | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
@@ -187,8 +190,13 @@ function getSelectedExplorerFolderPath(): Promise<string | null> {
 
 const CAPTURE_WIDTH = 440;
 const CAPTURE_HEIGHT = 430;
+const FOLDERS_WIDTH = 460;
+const FOLDERS_HEIGHT = 420;
 
-function computeCaptureWindowPosition(): { x: number; y: number } {
+function computeFloatingPositionNearCursor(
+  width: number,
+  height: number
+): { x: number; y: number } {
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
   const area = display.workArea;
@@ -196,22 +204,22 @@ function computeCaptureWindowPosition(): { x: number; y: number } {
   let x = cursor.x + 14;
   let y = cursor.y + 14;
 
-  if (x + CAPTURE_WIDTH > area.x + area.width - 8) {
-    x = cursor.x - CAPTURE_WIDTH - 14;
+  if (x + width > area.x + area.width - 8) {
+    x = cursor.x - width - 14;
   }
-  if (y + CAPTURE_HEIGHT > area.y + area.height - 8) {
-    y = cursor.y - CAPTURE_HEIGHT - 14;
+  if (y + height > area.y + area.height - 8) {
+    y = cursor.y - height - 14;
   }
 
-  x = Math.max(area.x + 8, Math.min(area.x + area.width - CAPTURE_WIDTH - 8, x));
-  y = Math.max(area.y + 8, Math.min(area.y + area.height - CAPTURE_HEIGHT - 8, y));
+  x = Math.max(area.x + 8, Math.min(area.x + area.width - width - 8, x));
+  y = Math.max(area.y + 8, Math.min(area.y + area.height - height - 8, y));
 
   return { x: Math.round(x), y: Math.round(y) };
 }
 
 function showFloatingCaptureWindow(payload: QuickCapturePayload): void {
   pendingCapturePayload = payload;
-  const pos = computeCaptureWindowPosition();
+  const pos = computeFloatingPositionNearCursor(CAPTURE_WIDTH, CAPTURE_HEIGHT);
 
   if (captureWindow && !captureWindow.isDestroyed()) {
     captureWindow.setBounds({
@@ -312,15 +320,101 @@ async function triggerQuickCapture(target: CaptureTarget): Promise<void> {
   await openQuickCaptureForFolder(target, folderPath);
 }
 
-function parseCaptureArgsFromArgv(
-  argv: string[]
-): { target: CaptureTarget; folderPath: string } | null {
+function showFloatingCreateFoldersWindow(payload: CreateFoldersPayload): void {
+  pendingCreateFoldersPayload = payload;
+  const pos = computeFloatingPositionNearCursor(FOLDERS_WIDTH, FOLDERS_HEIGHT);
+
+  if (createFoldersWindow && !createFoldersWindow.isDestroyed()) {
+    createFoldersWindow.setBounds({
+      x: pos.x,
+      y: pos.y,
+      width: FOLDERS_WIDTH,
+      height: FOLDERS_HEIGHT,
+    });
+    if (!createFoldersWindow.isVisible()) {
+      createFoldersWindow.show();
+    }
+    createFoldersWindow.focus();
+    createFoldersWindow.webContents.send('automation:create-folders', payload);
+    return;
+  }
+
+  createFoldersWindow = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width: FOLDERS_WIDTH,
+    height: FOLDERS_HEIGHT,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#0E1014',
+    icon: getIconPath(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  createFoldersWindow.setAlwaysOnTop(true, 'floating');
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    const sep = devUrl.includes('?') ? '&' : '?';
+    void createFoldersWindow.loadURL(`${devUrl}${sep}folders=1`);
+  } else {
+    void createFoldersWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), {
+      query: { folders: '1' },
+    });
+  }
+
+  createFoldersWindow.once('ready-to-show', () => {
+    if (!createFoldersWindow || createFoldersWindow.isDestroyed()) return;
+    createFoldersWindow.show();
+    createFoldersWindow.focus();
+    if (pendingCreateFoldersPayload) {
+      createFoldersWindow.webContents.send(
+        'automation:create-folders',
+        pendingCreateFoldersPayload
+      );
+    }
+  });
+
+  createFoldersWindow.on('closed', () => {
+    createFoldersWindow = null;
+    pendingCreateFoldersPayload = null;
+  });
+}
+
+function openCreateFoldersForPath(folderPath: string): void {
+  const cleanedPath = folderPath.trim().replace(/^"|"$/g, '');
+  if (!cleanedPath || !fsSync.existsSync(cleanedPath)) return;
+  const folderName = path.basename(cleanedPath.replace(/[\\/]+$/, '')) || cleanedPath;
+  showFloatingCreateFoldersWindow({
+    basePath: cleanedPath,
+    folderName,
+  });
+}
+
+type CliAction =
+  | { kind: 'capture'; target: CaptureTarget; folderPath: string }
+  | { kind: 'create-folders'; folderPath: string };
+
+function parseCliActionFromArgv(argv: string[]): CliAction | null {
   for (let i = 0; i < argv.length - 1; i += 1) {
     if (argv[i] === '--capture-orders' && argv[i + 1]) {
-      return { target: 'orders', folderPath: argv[i + 1] };
+      return { kind: 'capture', target: 'orders', folderPath: argv[i + 1] };
     }
     if (argv[i] === '--capture-defects' && argv[i + 1]) {
-      return { target: 'defects', folderPath: argv[i + 1] };
+      return { kind: 'capture', target: 'defects', folderPath: argv[i + 1] };
+    }
+    if (argv[i] === '--create-folders' && argv[i + 1]) {
+      return { kind: 'create-folders', folderPath: argv[i + 1] };
     }
   }
   return null;
@@ -342,11 +436,16 @@ async function applyExplorerContextMenu(enabled: boolean): Promise<{
 }> {
   const orderKey = 'HKCU\\Software\\Classes\\Directory\\shell\\OrderPulseAddOrder';
   const defectKey = 'HKCU\\Software\\Classes\\Directory\\shell\\OrderPulseAddDefect';
+  const foldersKey = 'HKCU\\Software\\Classes\\Directory\\shell\\OrderPulseCreateFolders';
+  const bgFoldersKey =
+    'HKCU\\Software\\Classes\\Directory\\Background\\shell\\OrderPulseCreateFolders';
 
   if (!enabled) {
     try {
       await runRegCommand(['delete', orderKey, '/f']).catch(() => {});
       await runRegCommand(['delete', defectKey, '/f']).catch(() => {});
+      await runRegCommand(['delete', foldersKey, '/f']).catch(() => {});
+      await runRegCommand(['delete', bgFoldersKey, '/f']).catch(() => {});
       automationConfig.contextMenuEnabled = false;
       saveOrdersConfigFile({ contextMenuEnabled: false });
       return { ok: true, enabled: false };
@@ -368,20 +467,11 @@ async function applyExplorerContextMenu(enabled: boolean): Promise<{
   }
 
   const exePath = process.execPath;
-  try {
+  const registerEntry = async (key: string, label: string, cmdArg: string) => {
+    await runRegCommand(['add', key, '/ve', '/t', 'REG_SZ', '/d', label, '/f']);
     await runRegCommand([
       'add',
-      orderKey,
-      '/ve',
-      '/t',
-      'REG_SZ',
-      '/d',
-      'OrderPulse: Додати в Замовлення',
-      '/f',
-    ]);
-    await runRegCommand([
-      'add',
-      orderKey,
+      key,
       '/v',
       'Icon',
       '/t',
@@ -392,46 +482,37 @@ async function applyExplorerContextMenu(enabled: boolean): Promise<{
     ]);
     await runRegCommand([
       'add',
-      `${orderKey}\\command`,
+      `${key}\\command`,
       '/ve',
       '/t',
       'REG_SZ',
       '/d',
-      `"${exePath}" --capture-orders "%1"`,
+      `"${exePath}" ${cmdArg}`,
       '/f',
     ]);
+  };
 
-    await runRegCommand([
-      'add',
+  try {
+    await registerEntry(
+      orderKey,
+      'OrderPulse: Додати в Замовлення',
+      '--capture-orders "%1"'
+    );
+    await registerEntry(
       defectKey,
-      '/ve',
-      '/t',
-      'REG_SZ',
-      '/d',
       'OrderPulse: Додати в Брак',
-      '/f',
-    ]);
-    await runRegCommand([
-      'add',
-      defectKey,
-      '/v',
-      'Icon',
-      '/t',
-      'REG_SZ',
-      '/d',
-      `"${exePath}",0`,
-      '/f',
-    ]);
-    await runRegCommand([
-      'add',
-      `${defectKey}\\command`,
-      '/ve',
-      '/t',
-      'REG_SZ',
-      '/d',
-      `"${exePath}" --capture-defects "%1"`,
-      '/f',
-    ]);
+      '--capture-defects "%1"'
+    );
+    await registerEntry(
+      foldersKey,
+      'OrderPulse: Створити робочі папки',
+      '--create-folders "%1"'
+    );
+    await registerEntry(
+      bgFoldersKey,
+      'OrderPulse: Створити робочі папки',
+      '--create-folders "%V"'
+    );
 
     automationConfig.contextMenuEnabled = true;
     saveOrdersConfigFile({ contextMenuEnabled: true });
@@ -1194,6 +1275,86 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('automation:get-pending-create-folders', () => {
+    return pendingCreateFoldersPayload;
+  });
+
+  ipcMain.on('automation:close-create-folders-window', () => {
+    pendingCreateFoldersPayload = null;
+    if (createFoldersWindow && !createFoldersWindow.isDestroyed()) {
+      createFoldersWindow.close();
+    }
+  });
+
+  ipcMain.handle('automation:pick-folder-for-work-structure', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Оберіть папку для створення робочої структури',
+      properties: ['openDirectory'],
+    };
+    const res = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts);
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const basePath = res.filePaths[0];
+    return {
+      basePath,
+      folderName: path.basename(basePath.replace(/[\\/]+$/, '')) || basePath,
+    };
+  });
+
+  ipcMain.handle(
+    'automation:create-work-folders',
+    async (
+      _event,
+      basePath: string,
+      dateSubfolder: string | null,
+      subfolders: string[],
+      openAfterCreate = false
+    ) => {
+      const cleanBase = typeof basePath === 'string' ? basePath.trim() : '';
+      if (!cleanBase || !fsSync.existsSync(cleanBase)) {
+        return { ok: false, error: 'Базова папка недоступна.' };
+      }
+
+      const cleanSubfolderPaths: string[][] = Array.isArray(subfolders)
+        ? subfolders
+            .map((entry) => {
+              if (typeof entry !== 'string') return [];
+              return entry
+                .split(/[\\/]+/)
+                .map((seg) => seg.trim().replace(/[<>:"|?*]/g, ''))
+                .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+            })
+            .filter((segments) => segments.length > 0)
+        : [];
+      if (cleanSubfolderPaths.length === 0) {
+        return { ok: false, error: 'Список підпапок порожній.' };
+      }
+
+      const cleanDate =
+        typeof dateSubfolder === 'string'
+          ? dateSubfolder.trim().replace(/[<>:"/\\|?*]/g, '')
+          : '';
+      const targetRoot = cleanDate ? path.join(cleanBase, cleanDate) : cleanBase;
+
+      try {
+        for (const segments of cleanSubfolderPaths) {
+          await fs.mkdir(path.join(targetRoot, ...segments), { recursive: true });
+        }
+        if (openAfterCreate) {
+          void shell.openPath(targetRoot);
+        }
+        return { ok: true, createdPath: targetRoot };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error ? err.message : 'Не вдалося створити робочі папки.',
+        };
+      }
+    }
+  );
+
   ipcMain.handle('automation:ensure-today-template', async () => {
     return ensureTodayTemplateFile(activeFolderPath);
   });
@@ -1240,9 +1401,13 @@ if (!singleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, commandLine) => {
-    const captureArgs = parseCaptureArgsFromArgv(commandLine);
-    if (captureArgs) {
-      void openQuickCaptureForFolder(captureArgs.target, captureArgs.folderPath);
+    const cliAction = parseCliActionFromArgv(commandLine);
+    if (cliAction?.kind === 'capture') {
+      void openQuickCaptureForFolder(cliAction.target, cliAction.folderPath);
+      return;
+    }
+    if (cliAction?.kind === 'create-folders') {
+      openCreateFoldersForPath(cliAction.folderPath);
       return;
     }
     createMainWindow();
@@ -1280,6 +1445,10 @@ if (!singleInstanceLock) {
     startWatcher(activeFolderPath);
     syncGlobalHotkeys();
 
+    if (automationConfig.contextMenuEnabled && app.isPackaged) {
+      void applyExplorerContextMenu(true);
+    }
+
     if (automationConfig.autoCreateDailyTemplate) {
       void ensureTodayTemplateFile(activeFolderPath);
     }
@@ -1289,9 +1458,11 @@ if (!singleInstanceLock) {
       }
     }, 15 * 60 * 1000);
 
-    const startupCapture = parseCaptureArgsFromArgv(process.argv);
-    if (startupCapture) {
-      void openQuickCaptureForFolder(startupCapture.target, startupCapture.folderPath);
+    const startupAction = parseCliActionFromArgv(process.argv);
+    if (startupAction?.kind === 'capture') {
+      void openQuickCaptureForFolder(startupAction.target, startupAction.folderPath);
+    } else if (startupAction?.kind === 'create-folders') {
+      openCreateFoldersForPath(startupAction.folderPath);
     } else {
       createMainWindow();
     }

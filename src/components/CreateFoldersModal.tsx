@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Check, FolderPlus, X } from 'lucide-react';
+import type { CreateFoldersPayload } from '../types/desktopBridge';
+import type { WorkFolderTemplate } from '../types/orders';
+
+interface CreateFoldersModalProps {
+  payload: CreateFoldersPayload | null;
+  templates: WorkFolderTemplate[];
+  initialTemplateId: string;
+  openAfterCreate: boolean;
+  isSubmitting: boolean;
+  standalone?: boolean;
+  onSelectTemplate: (templateId: string) => void;
+  onToggleOpenAfterCreate: (open: boolean) => void;
+  onConfirm: (
+    basePath: string,
+    dateSubfolder: string | null,
+    folders: string[],
+    openAfterCreate: boolean
+  ) => void;
+  onClose: () => void;
+}
+
+function getTodayDdMmYy(): string {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yy = String(now.getFullYear()).slice(-2);
+  return `${dd}-${mm}-${yy}`;
+}
+
+export function CreateFoldersModal({
+  payload,
+  templates,
+  initialTemplateId,
+  openAfterCreate,
+  isSubmitting,
+  standalone = false,
+  onSelectTemplate,
+  onToggleOpenAfterCreate,
+  onConfirm,
+  onClose,
+}: CreateFoldersModalProps) {
+  const [selectedId, setSelectedId] = useState<string>(initialTemplateId);
+  const [withDate, setWithDate] = useState(true);
+  const [dateValue, setDateValue] = useState(() => getTodayDdMmYy());
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeTemplate = useMemo(() => {
+    return (
+      templates.find((t) => t.id === selectedId) ??
+      templates[0] ?? {
+        id: 'default',
+        name: 'Стандартний',
+        withDateByDefault: true,
+        folders: [],
+      }
+    );
+  }, [templates, selectedId]);
+
+  useEffect(() => {
+    if (!payload) return;
+    const tpl =
+      templates.find((t) => t.id === initialTemplateId) ?? templates[0];
+    setSelectedId(tpl?.id ?? 'default');
+    setWithDate(tpl ? tpl.withDateByDefault : true);
+    setDateValue(getTodayDdMmYy());
+    const t = window.setTimeout(() => {
+      if (tpl ? tpl.withDateByDefault : true) {
+        dateInputRef.current?.focus();
+        dateInputRef.current?.select();
+      }
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [payload, initialTemplateId, templates]);
+
+  useEffect(() => {
+    if (!payload) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [payload, onClose]);
+
+  if (!payload) return null;
+
+  const handleChooseTemplate = (tpl: WorkFolderTemplate) => {
+    setSelectedId(tpl.id);
+    setWithDate(tpl.withDateByDefault);
+    onSelectTemplate(tpl.id);
+    if (tpl.withDateByDefault) {
+      window.setTimeout(() => {
+        dateInputRef.current?.focus();
+        dateInputRef.current?.select();
+      }, 10);
+    }
+  };
+
+  const trimmedDate = dateValue.trim();
+  const canSubmit =
+    !isSubmitting &&
+    activeTemplate.folders.length > 0 &&
+    (!withDate || trimmedDate.length > 0);
+
+  const handleSubmit = () => {
+    if (!canSubmit) return;
+    onConfirm(
+      payload.basePath,
+      withDate ? trimmedDate : null,
+      activeTemplate.folders,
+      openAfterCreate
+    );
+  };
+
+  const card = (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className={
+        standalone
+          ? 'h-screen w-screen bg-[#0E1014] border border-[#1E212B] flex flex-col overflow-hidden'
+          : 'w-full max-w-[480px] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
+      }
+    >
+      <div
+        className={`flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23] shrink-0 ${
+          standalone ? 'app-region-drag select-none' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <FolderPlus className="w-4 h-4 text-[#06B6D4] shrink-0" />
+          <h2
+            id="create-folders-title"
+            className="text-[14px] font-semibold text-[#F4F4F5] truncate"
+          >
+            Створити робочі папки
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Закрити"
+          className="app-region-no-drag p-1 rounded-md text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
+        {/* Base folder info */}
+        <div className="bg-[#090A0D] border border-[#181B23] rounded-[8px] px-3 py-2 space-y-0.5">
+          <div className="text-[12.5px] font-semibold text-[#F4F4F5] truncate font-mono">
+            {payload.folderName}
+          </div>
+          <div
+            title={payload.basePath}
+            className="text-[11px] font-mono text-[#6B7280] truncate"
+          >
+            {payload.basePath}
+          </div>
+        </div>
+
+        {/* Template selector */}
+        {templates.length > 1 && (
+          <div className="space-y-1.5">
+            <span className="text-[11.5px] text-[#8E95A5]">Шаблон:</span>
+            <div className="flex flex-wrap gap-1.5">
+              {templates.map((tpl) => {
+                const active = tpl.id === activeTemplate.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => handleChooseTemplate(tpl)}
+                    className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors border ${
+                      active
+                        ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border-[rgba(6,182,212,0.38)]'
+                        : 'bg-[#090A0D] text-[#8E95A5] border-[#1E212B] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    {tpl.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Mode toggle: With date vs Without date */}
+        <div
+          role="group"
+          aria-label="Режим створення папок"
+          className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setWithDate(true);
+              window.setTimeout(() => dateInputRef.current?.focus(), 10);
+            }}
+            aria-pressed={withDate}
+            className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] transition-colors ${
+              withDate
+                ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+            }`}
+          >
+            З датою
+          </button>
+          <button
+            type="button"
+            onClick={() => setWithDate(false)}
+            aria-pressed={!withDate}
+            className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] transition-colors ${
+              !withDate
+                ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+            }`}
+          >
+            Без дати
+          </button>
+        </div>
+
+        {/* Date input */}
+        {withDate && (
+          <div className="space-y-1">
+            <label
+              htmlFor="work-folder-date-input"
+              className="flex items-center gap-1.5 text-[12px] font-medium text-[#D4D4D8]"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#06B6D4]" />
+              <span>Папка дати (ДД-ММ-РР)</span>
+            </label>
+            <input
+              id="work-folder-date-input"
+              ref={dateInputRef}
+              type="text"
+              value={dateValue}
+              onChange={(e) => setDateValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && canSubmit) {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
+              placeholder="03-12-26"
+              className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#06B6D4] rounded-[7px] px-3 py-1.5 text-[13px] font-mono text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Subfolders preview */}
+        <div className="space-y-1.5">
+          <span className="text-[11.5px] text-[#8E95A5]">
+            Будуть створені підпапки ({activeTemplate.name}):
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {activeTemplate.folders.length === 0 ? (
+              <span className="text-[11.5px] text-[#6B7280] italic">
+                У шаблоні немає підпапок
+              </span>
+            ) : (
+              activeTemplate.folders.map((sub) => (
+                <span
+                  key={sub}
+                  className="px-2 py-0.5 rounded-[5px] bg-[#151820] border border-[#262B38] text-[11.5px] font-mono text-[#D4D4D8]"
+                >
+                  {sub}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Open created folder checkbox */}
+        <label className="flex items-center gap-2 pt-0.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={openAfterCreate}
+            onChange={(e) => onToggleOpenAfterCreate(e.target.checked)}
+            className="accent-[#06B6D4] w-3.5 h-3.5"
+          />
+          <span className="text-[12px] text-[#D4D4D8]">
+            Відкрити створену папку в Провіднику
+          </span>
+        </label>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-3 py-1.5 rounded-[7px] text-[12px] font-medium text-[#8E95A5] border border-[#1E212B] bg-[#0E1014] hover:text-[#F4F4F5] transition-colors"
+        >
+          Скасувати
+        </button>
+        <button
+          type="button"
+          disabled={!canSubmit}
+          onClick={handleSubmit}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] text-[12px] font-medium bg-[rgba(6,182,212,0.16)] border border-[rgba(6,182,212,0.45)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.25)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        >
+          <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+          <span>{isSubmitting ? 'Створення...' : 'Створити'}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  if (standalone) {
+    return card;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-folders-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      {card}
+    </div>
+  );
+}

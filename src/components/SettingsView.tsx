@@ -13,17 +13,21 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { UpdaterState } from '../types/desktopBridge';
 import type {
   AppSettings,
   ParserSectionRules,
+  PeriodCalendarMode,
   TimeFormat,
   WeekMode,
   WeekStartsOn,
+  WorkFolderTemplate,
 } from '../types/orders';
 import {
+  cloneDefaultWorkFolderTemplates,
   DEFAULT_APP_SETTINGS,
   DEFAULT_PARSER_SECTION_RULES,
 } from '../utils/settingsStore';
@@ -43,6 +47,7 @@ interface SettingsViewProps {
   onPickDailyTemplate?: () => void;
   onClearDailyTemplate?: () => void;
   onToggleContextMenu?: (enabled: boolean) => void;
+  onCreateWorkFolders?: () => void;
 }
 
 interface RuleGroupEditorProps {
@@ -172,6 +177,7 @@ export function SettingsView({
   onPickDailyTemplate,
   onClearDailyTemplate,
   onToggleContextMenu,
+  onCreateWorkFolders,
 }: SettingsViewProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -190,6 +196,10 @@ export function SettingsView({
 
   const setWeekMode = (weekMode: WeekMode) => {
     onChange({ ...settings, weekMode });
+  };
+
+  const setPeriodCalendarMode = (periodCalendarMode: PeriodCalendarMode) => {
+    onChange({ ...settings, periodCalendarMode });
   };
 
   const setWeekStartsOn = (weekStartsOn: WeekStartsOn) => {
@@ -245,7 +255,66 @@ export function SettingsView({
     onNotify('Правила парсера скинуто за замовчуванням');
   };
 
+  const [editingTemplateId, setEditingTemplateId] = useState<string>(
+    () => settings.lastWorkFolderTemplateId || settings.workFolderTemplates[0]?.id || 'default'
+  );
+
+  const activeWorkTemplate: WorkFolderTemplate =
+    settings.workFolderTemplates.find((t) => t.id === editingTemplateId) ??
+    settings.workFolderTemplates[0] ?? {
+      id: 'default',
+      name: 'Стандартний',
+      withDateByDefault: true,
+      folders: [],
+    };
+
+  const updateWorkTemplate = (
+    id: string,
+    updater: (tpl: WorkFolderTemplate) => WorkFolderTemplate
+  ) => {
+    onChange({
+      ...settings,
+      workFolderTemplates: settings.workFolderTemplates.map((tpl) =>
+        tpl.id === id ? updater(tpl) : tpl
+      ),
+    });
+  };
+
+  const handleCreateWorkTemplate = () => {
+    const nextIdx = settings.workFolderTemplates.length + 1;
+    const newTpl: WorkFolderTemplate = {
+      id: `tpl-${Date.now().toString(36)}`,
+      name: `Шаблон ${nextIdx}`,
+      withDateByDefault: true,
+      folders: ['Робочі', 'Друк'],
+    };
+    onChange({
+      ...settings,
+      workFolderTemplates: [...settings.workFolderTemplates, newTpl],
+      lastWorkFolderTemplateId: newTpl.id,
+    });
+    setEditingTemplateId(newTpl.id);
+    onNotify(`Створено «${newTpl.name}»`);
+  };
+
+  const handleDeleteWorkTemplate = (id: string) => {
+    if (settings.workFolderTemplates.length <= 1) return;
+    const remaining = settings.workFolderTemplates.filter((t) => t.id !== id);
+    const nextActive = remaining[0];
+    onChange({
+      ...settings,
+      workFolderTemplates: remaining,
+      lastWorkFolderTemplateId:
+        settings.lastWorkFolderTemplateId === id
+          ? nextActive.id
+          : settings.lastWorkFolderTemplateId,
+    });
+    setEditingTemplateId(nextActive.id);
+    onNotify('Шаблон видалено');
+  };
+
   const handleResetAll = () => {
+    const defaultTemplates = cloneDefaultWorkFolderTemplates();
     onChange({
       ...DEFAULT_APP_SETTINGS,
       parserRules: {
@@ -253,15 +322,18 @@ export function SettingsView({
         defectsHeaders: [...DEFAULT_PARSER_SECTION_RULES.defectsHeaders],
         ignoredHeaders: [...DEFAULT_PARSER_SECTION_RULES.ignoredHeaders],
       },
+      workFolderTemplates: defaultTemplates,
+      lastWorkFolderTemplateId: defaultTemplates[0].id,
     });
+    setEditingTemplateId(defaultTemplates[0].id);
     onNotify('Усі налаштування скинуто за замовчуванням');
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-      <div className="max-w-[920px] w-full mx-auto px-5 py-5 space-y-5">
-        {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Fixed sticky top bar */}
+      <div className="shrink-0 bg-[#050505] border-b border-[#181B23]">
+        <div className="max-w-[920px] w-full mx-auto px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -277,7 +349,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.4.0
+                v1.5.0
               </span>
             </div>
           </div>
@@ -291,6 +363,11 @@ export function SettingsView({
             <span>Скинути все</span>
           </button>
         </div>
+      </div>
+
+      {/* Scrollable settings body */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div className="max-w-[920px] w-full mx-auto px-5 py-5 space-y-5">
 
         {/* Section 1: General Display & Calendar Settings */}
         <section className="bg-[#0E1014] border border-[#1E212B] rounded-[10px] p-5 space-y-5">
@@ -327,7 +404,7 @@ export function SettingsView({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* 1. Тиждень */}
             <div className="space-y-1.5">
               <span className="text-[12.5px] font-medium text-[#F4F4F5]">
@@ -336,13 +413,13 @@ export function SettingsView({
               <div
                 role="group"
                 aria-label="Режим підрахунку тижня"
-                className="grid grid-cols-1 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
               >
                 <button
                   type="button"
                   onClick={() => setWeekMode('rolling7')}
                   aria-pressed={settings.weekMode === 'rolling7'}
-                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.weekMode === 'rolling7'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
@@ -354,18 +431,55 @@ export function SettingsView({
                   type="button"
                   onClick={() => setWeekMode('calendar')}
                   aria-pressed={settings.weekMode === 'calendar'}
-                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.weekMode === 'calendar'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
                   }`}
                 >
-                  Календарний тиждень
+                  Календарний
                 </button>
               </div>
             </div>
 
-            {/* 2. День початку тижня */}
+            {/* 2. Місяць, 3 міс, Пів року, Рік */}
+            <div className="space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#F4F4F5]">
+                Місяць, 3 міс, Пів року, Рік
+              </span>
+              <div
+                role="group"
+                aria-label="Режим підрахунку місяця та довших періодів"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPeriodCalendarMode('rolling')}
+                  aria-pressed={settings.periodCalendarMode === 'rolling'}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                    settings.periodCalendarMode === 'rolling'
+                      ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Ковзний (30 дн / 12 міс)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodCalendarMode('calendar')}
+                  aria-pressed={settings.periodCalendarMode === 'calendar'}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                    settings.periodCalendarMode === 'calendar'
+                      ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  По календарю
+                </button>
+              </div>
+            </div>
+
+            {/* 3. День початку тижня */}
             <div className="space-y-1.5">
               <span className="text-[12.5px] font-medium text-[#F4F4F5]">
                 День початку тижня
@@ -373,13 +487,13 @@ export function SettingsView({
               <div
                 role="group"
                 aria-label="День початку тижня"
-                className="grid grid-cols-1 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
               >
                 <button
                   type="button"
                   onClick={() => setWeekStartsOn('monday')}
                   aria-pressed={settings.weekStartsOn === 'monday'}
-                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.weekStartsOn === 'monday'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
@@ -391,7 +505,7 @@ export function SettingsView({
                   type="button"
                   onClick={() => setWeekStartsOn('sunday')}
                   aria-pressed={settings.weekStartsOn === 'sunday'}
-                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.weekStartsOn === 'sunday'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
@@ -402,7 +516,7 @@ export function SettingsView({
               </div>
             </div>
 
-            {/* 3. Режим годин */}
+            {/* 4. Режим годин */}
             <div className="space-y-1.5">
               <span className="text-[12.5px] font-medium text-[#F4F4F5]">
                 Режим годин
@@ -410,13 +524,13 @@ export function SettingsView({
               <div
                 role="group"
                 aria-label="Режим відображення часу"
-                className="grid grid-cols-1 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
               >
                 <button
                   type="button"
                   onClick={() => setTimeFormat('24h')}
                   aria-pressed={settings.timeFormat === '24h'}
-                  className={`px-3 py-1.5 text-[12px] font-medium font-mono-tabular rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium font-mono-tabular rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.timeFormat === '24h'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
@@ -428,7 +542,7 @@ export function SettingsView({
                   type="button"
                   onClick={() => setTimeFormat('12h')}
                   aria-pressed={settings.timeFormat === '12h'}
-                  className={`px-3 py-1.5 text-[12px] font-medium font-mono-tabular rounded-[6px] text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                  className={`px-3 py-1.5 text-[12px] font-medium font-mono-tabular rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                     settings.timeFormat === '12h'
                       ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
@@ -447,11 +561,11 @@ export function SettingsView({
             <div className="flex items-center gap-2">
               <Keyboard className="w-4 h-4 text-[#06B6D4] shrink-0" />
               <h2 className="text-[14px] font-semibold text-[#F4F4F5]">
-                Автоматизація Obsidian
+                Автоматизація
               </h2>
             </div>
             <p className="mt-0.5 text-[12px] text-[#8E95A5]">
-              Швидке додавання виділеної папки з Провідника Windows прямо в сьогоднішню нотатку та автостворення щоденного шаблону.
+              Швидке додавання замовлень і браку з Провідника, створення робочих папок та автошаблон щоденної нотатки.
             </p>
           </div>
 
@@ -522,8 +636,9 @@ export function SettingsView({
                   <span>Контекстне меню ПКМ на папці у Провіднику</span>
                 </div>
                 <p className="text-[11.5px] text-[#8E95A5] leading-snug">
-                  Додає пункти <span className="text-[#D4D4D8]">«OrderPulse: Додати в Замовлення»</span> та{' '}
-                  <span className="text-[#D4D4D8]">«OrderPulse: Додати в Брак»</span> у меню правої кнопки миші (без прав адміністратора).
+                  Додає пункти <span className="text-[#D4D4D8]">«Додати в Замовлення»</span>,{' '}
+                  <span className="text-[#D4D4D8]">«Додати в Брак»</span> та{' '}
+                  <span className="text-[#D4D4D8]">«Створити робочі папки»</span> у меню правої кнопки миші (без прав адміністратора).
                 </p>
               </div>
 
@@ -663,6 +778,191 @@ export function SettingsView({
                 </div>
               </div>
             </div>
+
+            {/* Work folder templates manager */}
+            <div className="bg-[#090A0D] border border-[#181B23] rounded-[8px] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#F4F4F5]">
+                    Шаблони груп робочих папок (ПКМ)
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[#8E95A5]">
+                    Створюйте власні набори папок. Підтримується вкладеність через <code className="text-[#D4D4D8]">/</code> (напр. <code className="text-[#D4D4D8]">Друк/Готові</code>).
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {onCreateWorkFolders && (
+                    <button
+                      type="button"
+                      onClick={onCreateWorkFolders}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors"
+                    >
+                      <Folder className="w-3 h-3 text-[#06B6D4]" />
+                      <span>Створити папки...</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCreateWorkTemplate}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-medium bg-[#151820] border border-[#262B38] text-[#F4F4F5] hover:border-[#06B6D4]/50 transition-colors"
+                  >
+                    <Plus className="w-3 h-3 text-[#06B6D4]" />
+                    <span>Новий шаблон</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defaults = cloneDefaultWorkFolderTemplates();
+                      onChange({
+                        ...settings,
+                        workFolderTemplates: defaults,
+                        lastWorkFolderTemplateId: defaults[0].id,
+                      });
+                      setEditingTemplateId(defaults[0].id);
+                      onNotify('Шаблони робочих папок скинуто за замовчуванням');
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#8E95A5] border border-[#1E212B] bg-[#0E1014] hover:text-[#F4F4F5] transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Стандартні</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Template selector tabs */}
+              <div className="flex flex-wrap gap-1.5">
+                {settings.workFolderTemplates.map((tpl) => {
+                  const active = tpl.id === activeWorkTemplate.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setEditingTemplateId(tpl.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium border transition-colors ${
+                        active
+                          ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border-[rgba(6,182,212,0.38)]'
+                          : 'bg-[#0E1014] text-[#8E95A5] border-[#1E212B] hover:text-[#F4F4F5]'
+                      }`}
+                    >
+                      <span>{tpl.name}</span>
+                      <span className="font-mono-tabular text-[10.5px] opacity-75">
+                        ({tpl.folders.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Active template settings */}
+              <div className="bg-[#0E1014] border border-[#1E212B] rounded-[8px] p-3.5 space-y-3">
+                <div className="flex items-end justify-between gap-3 flex-wrap">
+                  <div className="flex-1 min-w-[180px] space-y-1">
+                    <label
+                      htmlFor="work-template-name"
+                      className="text-[11.5px] text-[#8E95A5]"
+                    >
+                      Назва шаблону
+                    </label>
+                    <input
+                      id="work-template-name"
+                      type="text"
+                      value={activeWorkTemplate.name}
+                      onChange={(e) =>
+                        updateWorkTemplate(activeWorkTemplate.id, (tpl) => ({
+                          ...tpl,
+                          name: e.target.value,
+                        }))
+                      }
+                      placeholder="Назва шаблону..."
+                      className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#06B6D4] rounded-[7px] px-3 py-1.5 text-[12.5px] text-[#F4F4F5] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1 shrink-0">
+                    <span className="block text-[11.5px] text-[#8E95A5]">
+                      Режим за замовчуванням
+                    </span>
+                    <div className="inline-flex items-center bg-[#090A0D] border border-[#1E212B] rounded-[7px] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateWorkTemplate(activeWorkTemplate.id, (tpl) => ({
+                            ...tpl,
+                            withDateByDefault: true,
+                          }))
+                        }
+                        className={`px-2.5 py-1 text-[11.5px] font-medium rounded-[5px] transition-colors ${
+                          activeWorkTemplate.withDateByDefault
+                            ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                            : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                        }`}
+                      >
+                        З датою
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateWorkTemplate(activeWorkTemplate.id, (tpl) => ({
+                            ...tpl,
+                            withDateByDefault: false,
+                          }))
+                        }
+                        className={`px-2.5 py-1 text-[11.5px] font-medium rounded-[5px] transition-colors ${
+                          !activeWorkTemplate.withDateByDefault
+                            ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                            : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                        }`}
+                      >
+                        Без дати
+                      </button>
+                    </div>
+                  </div>
+
+                  {settings.workFolderTemplates.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWorkTemplate(activeWorkTemplate.id)}
+                      title="Видалити цей шаблон"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[7px] text-[11.5px] font-medium text-[#D97706] border border-[#D97706]/35 bg-[#D97706]/10 hover:bg-[#D97706]/20 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Видалити</span>
+                    </button>
+                  )}
+                </div>
+
+                <RuleGroupEditor
+                  title="Підпапки шаблону"
+                  description="Назви папок або шляхи через / (напр. Друк/Готові)."
+                  dotColor="#06B6D4"
+                  chipClassName="bg-[#151820] border-[#262B38] text-[#F4F4F5]"
+                  placeholder="Додати підпапку (напр. Друк/Готові)..."
+                  items={activeWorkTemplate.folders}
+                  onAdd={(val) => {
+                    const clean = val.trim();
+                    if (!clean) return;
+                    if (
+                      activeWorkTemplate.folders.some(
+                        (x) => x.toLowerCase() === clean.toLowerCase()
+                      )
+                    ) {
+                      onNotify('Така підпапка вже є у шаблоні');
+                      return;
+                    }
+                    updateWorkTemplate(activeWorkTemplate.id, (tpl) => ({
+                      ...tpl,
+                      folders: [...tpl.folders, clean],
+                    }));
+                  }}
+                  onRemove={(val) =>
+                    updateWorkTemplate(activeWorkTemplate.id, (tpl) => ({
+                      ...tpl,
+                      folders: tpl.folders.filter((x) => x !== val),
+                    }))
+                  }
+                />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -745,7 +1045,7 @@ export function SettingsView({
                   Оновлення програми
                 </h2>
                 <span className="px-1.5 py-0.5 rounded bg-[#090A0D] border border-[#1E212B] text-[11px] font-mono-tabular text-[#8E95A5]">
-                  v{updaterState?.currentVersion ?? '1.4.0'}
+                  v{updaterState?.currentVersion ?? '1.5.0'}
                 </span>
               </div>
               <p className="mt-1 text-[12px] text-[#8E95A5]">
@@ -821,6 +1121,7 @@ export function SettingsView({
             </div>
           )}
         </section>
+        </div>
       </div>
     </div>
   );

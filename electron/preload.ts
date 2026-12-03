@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AutomationConfig,
   CaptureTarget,
+  CreateFoldersPayload,
   OrderPulseDesktopApi,
   QuickCapturePayload,
   UpdaterState,
@@ -89,6 +90,34 @@ const electronAPI: OrderPulseDesktopApi = {
     ipcRenderer.on('automation:quick-capture', listener);
     return () => {
       ipcRenderer.removeListener('automation:quick-capture', listener);
+    };
+  },
+
+  getPendingCreateFolders: () => ipcRenderer.invoke('automation:get-pending-create-folders'),
+  closeCreateFoldersWindow: () => {
+    ipcRenderer.send('automation:close-create-folders-window');
+  },
+  createWorkFolders: (
+    basePath: string,
+    dateSubfolder: string | null,
+    subfolders: string[],
+    openAfterCreate?: boolean
+  ) =>
+    ipcRenderer.invoke(
+      'automation:create-work-folders',
+      basePath,
+      dateSubfolder,
+      subfolders,
+      Boolean(openAfterCreate)
+    ),
+  pickFolderForWorkStructure: () => ipcRenderer.invoke('automation:pick-folder-for-work-structure'),
+  onCreateFoldersTriggered: (callback: (payload: CreateFoldersPayload) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: CreateFoldersPayload) => {
+      callback(payload);
+    };
+    ipcRenderer.on('automation:create-folders', listener);
+    return () => {
+      ipcRenderer.removeListener('automation:create-folders', listener);
     };
   },
 };

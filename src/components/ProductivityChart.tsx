@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { ChartBucket, PeriodWindow } from '../types/orders';
-import { formatDateUk } from '../utils/analytics';
+import { formatDateUk, formatYearMonthUk } from '../utils/analytics';
 import { formatPluralUk } from '../utils/ordersParser';
 
 interface ProductivityChartProps {
@@ -10,6 +10,10 @@ interface ProductivityChartProps {
   period: PeriodWindow;
   selectedBucketKey: string | null;
   focusedDayDate: string | null;
+  activeMonth?: string;
+  isCustomMonth?: boolean;
+  canPrevMonth?: boolean;
+  canNextMonth?: boolean;
   avgPerWorkingDay: number;
   hasMissingTimestamps: boolean;
   hasData: boolean;
@@ -18,6 +22,9 @@ interface ProductivityChartProps {
   onSelectBucket: (key: string | null) => void;
   onDrillDownDay: (isoDate: string) => void;
   onClearFocusedDay: () => void;
+  onPrevMonth?: () => void;
+  onNextMonth?: () => void;
+  onResetMonth?: () => void;
 }
 
 interface Point {
@@ -99,6 +106,10 @@ export function ProductivityChart({
   period,
   selectedBucketKey,
   focusedDayDate,
+  activeMonth,
+  isCustomMonth = false,
+  canPrevMonth = false,
+  canNextMonth = false,
   avgPerWorkingDay,
   hasMissingTimestamps,
   hasData,
@@ -107,6 +118,9 @@ export function ProductivityChart({
   onSelectBucket,
   onDrillDownDay,
   onClearFocusedDay,
+  onPrevMonth,
+  onNextMonth,
+  onResetMonth,
 }: ProductivityChartProps) {
   const gradientId = useId();
   const defectGradientId = useId();
@@ -287,7 +301,46 @@ export function ProductivityChart({
               Динаміка закритих замовлень
             </h2>
             <div className="mt-0.5 flex items-center gap-2 flex-wrap">
-              <span className="text-[12px] text-[#6B7280]">{subtitleRange}</span>
+              {period === 'month' && activeMonth && onPrevMonth && onNextMonth ? (
+                <div className="inline-flex items-center gap-1 bg-[#090A0D] border border-[#1E212B] rounded-[6px] px-1 py-0.5">
+                  <button
+                    type="button"
+                    onClick={onPrevMonth}
+                    disabled={!canPrevMonth}
+                    title="Попередній місяць"
+                    aria-label="Попередній місяць"
+                    className="p-0.5 rounded text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-1.5 text-[11.5px] font-medium text-[#D4D4D8] whitespace-nowrap">
+                    {isCustomMonth ? formatYearMonthUk(activeMonth) : subtitleRange}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onNextMonth}
+                    disabled={!canNextMonth}
+                    title="Наступний місяць"
+                    aria-label="Наступний місяць"
+                    className="p-0.5 rounded text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  {isCustomMonth && onResetMonth && (
+                    <button
+                      type="button"
+                      onClick={onResetMonth}
+                      title="Повернутися до поточного місяця"
+                      aria-label="Повернутися до поточного місяця"
+                      className="ml-0.5 p-0.5 rounded text-[#06B6D4] hover:bg-[rgba(6,182,212,0.14)] transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[12px] text-[#6B7280]">{subtitleRange}</span>
+              )}
               {hasMissingTimestamps && period === 'day' && (
                 <span className="text-[11px] text-[#8E95A5]">
                   · Час не вказано в нотатці

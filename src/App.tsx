@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { CreateFoldersModal } from './components/CreateFoldersModal';
 import { DesktopWidgetView } from './components/DesktopWidgetView';
 import { HeaderBar } from './components/HeaderBar';
 import { KpiRow } from './components/KpiRow';
@@ -16,6 +17,7 @@ import {
 import { getDesktopApi, NativeFsAdapter } from './storage/NativeFsAdapter';
 import type {
   CaptureTarget,
+  CreateFoldersPayload,
   QuickCapturePayload,
   RawOrderFile,
   UpdaterState,
@@ -28,7 +30,12 @@ import type {
   ToastMessage,
   WarningOverridesMap,
 } from './types/orders';
-import { buildAnalytics, formatTimeDisplay } from './utils/analytics';
+import {
+  buildAnalytics,
+  formatTimeDisplay,
+  getReferenceEndDate,
+  shiftYearMonth,
+} from './utils/analytics';
 import { parseOrderDayMarkdown } from './utils/ordersParser';
 import {
   loadAppSettings,
@@ -58,11 +65,17 @@ function detectCaptureMode(): boolean {
   return params.get('capture') === '1' || window.location.hash === '#capture';
 }
 
+function detectCreateFoldersMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('folders') === '1' || window.location.hash === '#folders';
+}
+
 export default function App() {
   const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() =>
     detectWidgetMode()
   );
   const [isCaptureMode] = useState<boolean>(() => detectCaptureMode());
+  const [isCreateFoldersMode] = useState<boolean>(() => detectCreateFoldersMode());
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
   const nativeAdapterRef = useRef<NativeFsAdapter>(new NativeFsAdapter());
   const desktopApi = getDesktopApi();
@@ -83,6 +96,7 @@ export default function App() {
   const [listScope, setListScope] = useState<ListScope>('period');
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [focusedDayDate, setFocusedDayDate] = useState<string | null>(null);
+  const [focusedMonth, setFocusedMonth] = useState<string | null>(null);
   const [showDefectsOnly, setShowDefectsOnly] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [warningOverrides, setWarningOverrides] = useState<WarningOverridesMap>(() =>
@@ -93,6 +107,9 @@ export default function App() {
   const [updaterState, setUpdaterState] = useState<UpdaterState | null>(null);
   const [capturePayload, setCapturePayload] = useState<QuickCapturePayload | null>(null);
   const [isCapturing, setIsCapturing] = useState<boolean>(false);
+  const [createFoldersPayload, setCreateFoldersPayload] =
+    useState<CreateFoldersPayload | null>(null);
+  const [isCreatingFolders, setIsCreatingFolders] = useState<boolean>(false);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -119,6 +136,18 @@ export default function App() {
       setCapturePayload(payload);
     });
   }, [desktopApi, isCaptureMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    if (isCreateFoldersMode) {
+      void desktopApi.getPendingCreateFolders().then((pending) => {
+        if (pending) setCreateFoldersPayload(pending);
+      });
+    }
+    return desktopApi.onCreateFoldersTriggered((payload) => {
+      setCreateFoldersPayload(payload);
+    });
+  }, [desktopApi, isCreateFoldersMode]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -245,6 +274,62 @@ export default function App() {
     addToast('Повернуто стандартний шаблон');
   }, [addToast, desktopApi]);
 
+  const handleOpenCreateFoldersPicker = useCallback(async () => {
+    if (!desktopApi) return;
+    const picked = await desktopApi.pickFolderForWorkStructure();
+    if (!picked) return;
+    setCreateFoldersPayload(picked);
+  }, [desktopApi]);
+
+  const handleSelectWorkFolderTemplate = useCallback((templateId: string) => {
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, lastWorkFolderTemplateId: templateId };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleOpenCreatedFolder = useCallback((open: boolean) => {
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, openCreatedWorkFolder: open };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleConfirmCreateFolders = useCallback(
+    async (
+      basePath: string,
+      dateSubfolder: string | null,
+      folders: string[],
+      openAfterCreate: boolean
+    ) => {
+      if (!desktopApi) return;
+      setIsCreatingFolders(true);
+      try {
+        const res = await desktopApi.createWorkFolders(
+          basePath,
+          dateSubfolder,
+          folders,
+          openAfterCreate
+        );
+        if (res.ok) {
+          if (isCreateFoldersMode) {
+            desktopApi.closeCreateFoldersWindow();
+            return;
+          }
+          addToast('Робочі папки створено');
+          setCreateFoldersPayload(null);
+        } else {
+          addToast(res.error || 'Не вдалося створити робочі папки');
+        }
+      } finally {
+        setIsCreatingFolders(false);
+      }
+    },
+    [addToast, desktopApi, isCreateFoldersMode]
+  );
+
   const handleToggleContextMenu = useCallback(
     async (enabled: boolean) => {
       if (!desktopApi) return;
@@ -305,6 +390,7 @@ export default function App() {
       setActiveAdapter(targetAdapter);
       setSelectedBucketKey(null);
       setFocusedDayDate(null);
+      setFocusedMonth(null);
       setShowDefectsOnly(false);
       await loadFromAdapter(targetAdapter, true);
     } catch (err) {
@@ -362,6 +448,9 @@ export default function App() {
     setPeriod(nextPeriod);
     setSelectedBucketKey(null);
     setFocusedDayDate(null);
+    if (nextPeriod !== 'month') {
+      setFocusedMonth(null);
+    }
   }, []);
 
   const days = useMemo(
@@ -382,9 +471,56 @@ export default function App() {
     [days, warningOverrides]
   );
 
+  const { minAvailableMonth, latestAvailableMonth } = useMemo(() => {
+    const latestIso = getReferenceEndDate(resolvedDays);
+    const latestMm = latestIso.slice(0, 7);
+    let minMm = latestMm;
+    for (const day of resolvedDays) {
+      if (day.positionCount > 0 || day.defects.length > 0) {
+        const mm = day.date.slice(0, 7);
+        if (mm < minMm) minMm = mm;
+      }
+    }
+    return { minAvailableMonth: minMm, latestAvailableMonth: latestMm };
+  }, [resolvedDays]);
+
+  const activeMonth = focusedMonth ?? latestAvailableMonth;
+  const canPrevMonth = resolvedDays.length > 0 && activeMonth > minAvailableMonth;
+  const canNextMonth = resolvedDays.length > 0 && activeMonth < latestAvailableMonth;
+
+  const handlePrevMonth = useCallback(() => {
+    const prev = shiftYearMonth(activeMonth, -1);
+    if (prev < minAvailableMonth) return;
+    setFocusedMonth(prev);
+    setSelectedBucketKey(null);
+  }, [activeMonth, minAvailableMonth]);
+
+  const handleNextMonth = useCallback(() => {
+    const next = shiftYearMonth(activeMonth, 1);
+    if (next >= latestAvailableMonth) {
+      setFocusedMonth(null);
+    } else {
+      setFocusedMonth(next);
+    }
+    setSelectedBucketKey(null);
+  }, [activeMonth, latestAvailableMonth]);
+
+  const handleResetMonth = useCallback(() => {
+    setFocusedMonth(null);
+    setSelectedBucketKey(null);
+  }, []);
+
   const analytics = useMemo(
-    () => buildAnalytics(resolvedDays, period, countMode, focusedDayDate, settings),
-    [resolvedDays, period, countMode, focusedDayDate, settings]
+    () =>
+      buildAnalytics(
+        resolvedDays,
+        period,
+        countMode,
+        focusedDayDate,
+        settings,
+        period === 'month' ? focusedMonth : null
+      ),
+    [resolvedDays, period, countMode, focusedDayDate, settings, focusedMonth]
   );
 
   const formattedLastUpdated = useMemo(() => {
@@ -495,6 +631,26 @@ export default function App() {
     setIsWidgetMode(false);
   }, []);
 
+  if (isCreateFoldersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <CreateFoldersModal
+          standalone
+          payload={createFoldersPayload}
+          templates={settings.workFolderTemplates}
+          initialTemplateId={settings.lastWorkFolderTemplateId}
+          openAfterCreate={settings.openCreatedWorkFolder}
+          isSubmitting={isCreatingFolders}
+          onSelectTemplate={handleSelectWorkFolderTemplate}
+          onToggleOpenAfterCreate={handleToggleOpenCreatedFolder}
+          onConfirm={handleConfirmCreateFolders}
+          onClose={() => desktopApi?.closeCreateFoldersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
   if (isCaptureMode) {
     return (
       <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
@@ -546,6 +702,7 @@ export default function App() {
           onPickDailyTemplate={desktopApi ? handlePickDailyTemplate : undefined}
           onClearDailyTemplate={desktopApi ? handleClearDailyTemplate : undefined}
           onToggleContextMenu={desktopApi ? handleToggleContextMenu : undefined}
+          onCreateWorkFolders={desktopApi ? handleOpenCreateFoldersPicker : undefined}
         />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
@@ -604,6 +761,10 @@ export default function App() {
               period={period}
               selectedBucketKey={selectedBucketKey}
               focusedDayDate={focusedDayDate}
+              activeMonth={activeMonth}
+              isCustomMonth={focusedMonth !== null}
+              canPrevMonth={canPrevMonth}
+              canNextMonth={canNextMonth}
               avgPerWorkingDay={analytics.kpi.avgPerWorkingDay}
               hasMissingTimestamps={analytics.hasMissingTimestamps}
               hasData={days.length > 0}
@@ -611,6 +772,9 @@ export default function App() {
               onSelectBucket={handleSelectBucket}
               onDrillDownDay={handleDrillDownDay}
               onClearFocusedDay={handleClearFocusedDay}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onResetMonth={handleResetMonth}
             />
 
             <OrdersListPanel
@@ -639,6 +803,18 @@ export default function App() {
         isSubmitting={isCapturing}
         onConfirm={handleConfirmQuickCapture}
         onClose={() => setCapturePayload(null)}
+      />
+
+      <CreateFoldersModal
+        payload={createFoldersPayload}
+        templates={settings.workFolderTemplates}
+        initialTemplateId={settings.lastWorkFolderTemplateId}
+        openAfterCreate={settings.openCreatedWorkFolder}
+        isSubmitting={isCreatingFolders}
+        onSelectTemplate={handleSelectWorkFolderTemplate}
+        onToggleOpenAfterCreate={handleToggleOpenCreatedFolder}
+        onConfirm={handleConfirmCreateFolders}
+        onClose={() => setCreateFoldersPayload(null)}
       />
 
       <ToastContainer toasts={toasts} />

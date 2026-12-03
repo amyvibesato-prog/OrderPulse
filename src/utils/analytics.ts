@@ -4,6 +4,7 @@ import type {
   CountMode,
   DayRecord,
   KpiMetrics,
+  PeriodCalendarMode,
   PeriodWindow,
   TimeFormat,
   WeekMode,
@@ -12,6 +13,7 @@ import type {
 
 const FALLBACK_SETTINGS: AppSettings = {
   weekMode: 'rolling7',
+  periodCalendarMode: 'rolling',
   weekStartsOn: 'monday',
   timeFormat: '24h',
   parserRules: {
@@ -23,6 +25,16 @@ const FALLBACK_SETTINGS: AppSettings = {
   autoCreateDailyTemplate: true,
   dailyTemplatePath: '',
   contextMenuEnabled: false,
+  workFolderTemplates: [
+    {
+      id: 'default',
+      name: 'Стандартний',
+      withDateByDefault: true,
+      folders: ['Затвердження', 'Оригінали', 'Робочі', 'Друк'],
+    },
+  ],
+  lastWorkFolderTemplateId: 'default',
+  openCreatedWorkFolder: false,
 };
 
 const UK_MONTHS_NOMINATIVE = [
@@ -195,11 +207,29 @@ export function getReferenceEndDate(days: DayRecord[]): string {
   return latestWithActivity ?? latestAny;
 }
 
+export function shiftYearMonth(yyyyMm: string, deltaMonths: number): string {
+  const [yStr, mStr] = yyyyMm.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function formatYearMonthUk(yyyyMm: string): string {
+  const [yStr, mStr] = yyyyMm.split('-');
+  const y = Number(yStr);
+  const mIdx = Number(mStr) - 1;
+  if (Number.isNaN(y) || mIdx < 0 || mIdx > 11) return yyyyMm;
+  return `${UK_MONTHS_NOMINATIVE[mIdx]} ${y}`;
+}
+
 function getPeriodDateBounds(
   referenceEndDate: string,
   period: PeriodWindow,
   weekMode: WeekMode,
-  weekStartsOn: WeekStartsOn
+  periodCalendarMode: PeriodCalendarMode,
+  weekStartsOn: WeekStartsOn,
+  focusedMonth?: string | null
 ): {
   startDate: string;
   endDate: string;
@@ -231,7 +261,35 @@ function getPeriodDateBounds(
     return { startDate, endDate, prevStartDate, prevEndDate };
   }
 
+  const endDt = parseIsoDate(endDate);
+  const endYear = endDt.getUTCFullYear();
+  const endMonth = endDt.getUTCMonth();
+
   if (period === 'month') {
+    if (focusedMonth && /^\d{4}-\d{2}$/.test(focusedMonth)) {
+      const [fy, fm] = focusedMonth.split('-').map(Number);
+      const mStartDt = new Date(Date.UTC(fy, fm - 1, 1));
+      const mEndDt = new Date(Date.UTC(fy, fm, 0));
+      const prevStartDt = new Date(Date.UTC(fy, fm - 2, 1));
+      const prevEndDt = new Date(Date.UTC(fy, fm - 1, 0));
+      return {
+        startDate: formatIsoDate(mStartDt),
+        endDate: formatIsoDate(mEndDt),
+        prevStartDate: formatIsoDate(prevStartDt),
+        prevEndDate: formatIsoDate(prevEndDt),
+      };
+    }
+    if (periodCalendarMode === 'calendar') {
+      const startDt = new Date(Date.UTC(endYear, endMonth, 1));
+      const prevStartDt = new Date(Date.UTC(endYear, endMonth - 1, 1));
+      const prevEndDt = new Date(Date.UTC(endYear, endMonth, 0));
+      return {
+        startDate: formatIsoDate(startDt),
+        endDate,
+        prevStartDate: formatIsoDate(prevStartDt),
+        prevEndDate: formatIsoDate(prevEndDt),
+      };
+    }
     const startDate = addDays(endDate, -29);
     const prevEndDate = addDays(startDate, -1);
     const prevStartDate = addDays(prevEndDate, -29);
@@ -239,6 +297,18 @@ function getPeriodDateBounds(
   }
 
   if (period === 'quarter') {
+    if (periodCalendarMode === 'calendar') {
+      const qStartMonth = Math.floor(endMonth / 3) * 3;
+      const startDt = new Date(Date.UTC(endYear, qStartMonth, 1));
+      const prevStartDt = new Date(Date.UTC(endYear, qStartMonth - 3, 1));
+      const prevEndDt = new Date(Date.UTC(endYear, qStartMonth, 0));
+      return {
+        startDate: formatIsoDate(startDt),
+        endDate,
+        prevStartDate: formatIsoDate(prevStartDt),
+        prevEndDate: formatIsoDate(prevEndDt),
+      };
+    }
     const currentWeekStart = getWeekStart(endDate, weekStartsOn);
     const startDate = addDays(currentWeekStart, -12 * 7);
     const prevEndDate = addDays(startDate, -1);
@@ -246,11 +316,19 @@ function getPeriodDateBounds(
     return { startDate, endDate, prevStartDate, prevEndDate };
   }
 
-  const endDt = parseIsoDate(endDate);
-  const endYear = endDt.getUTCFullYear();
-  const endMonth = endDt.getUTCMonth();
-
   if (period === 'halfYear') {
+    if (periodCalendarMode === 'calendar') {
+      const hStartMonth = endMonth < 6 ? 0 : 6;
+      const startDt = new Date(Date.UTC(endYear, hStartMonth, 1));
+      const prevStartDt = new Date(Date.UTC(endYear, hStartMonth - 6, 1));
+      const prevEndDt = new Date(Date.UTC(endYear, hStartMonth, 0));
+      return {
+        startDate: formatIsoDate(startDt),
+        endDate,
+        prevStartDate: formatIsoDate(prevStartDt),
+        prevEndDate: formatIsoDate(prevEndDt),
+      };
+    }
     const startDt = new Date(Date.UTC(endYear, endMonth - 5, 1));
     const prevStartDt = new Date(Date.UTC(endYear, endMonth - 11, 1));
     const prevEndDt = new Date(Date.UTC(endYear, endMonth - 5, 0));
@@ -262,7 +340,18 @@ function getPeriodDateBounds(
     };
   }
 
-  // year (12 calendar months)
+  // year
+  if (periodCalendarMode === 'calendar') {
+    const startDt = new Date(Date.UTC(endYear, 0, 1));
+    const prevStartDt = new Date(Date.UTC(endYear - 1, 0, 1));
+    const prevEndDt = new Date(Date.UTC(endYear - 1, 11, 31));
+    return {
+      startDate: formatIsoDate(startDt),
+      endDate,
+      prevStartDate: formatIsoDate(prevStartDt),
+      prevEndDate: formatIsoDate(prevEndDt),
+    };
+  }
   const startDt = new Date(Date.UTC(endYear, endMonth - 11, 1));
   const prevStartDt = new Date(Date.UTC(endYear, endMonth - 23, 1));
   const prevEndDt = new Date(Date.UTC(endYear, endMonth - 11, 0));
@@ -326,7 +415,8 @@ export function buildAnalytics(
   period: PeriodWindow,
   countMode: CountMode,
   focusedDayDate?: string | null,
-  settings: AppSettings = FALLBACK_SETTINGS
+  settings: AppSettings = FALLBACK_SETTINGS,
+  focusedMonth?: string | null
 ): AnalyticsResult {
   const referenceEndDate = getReferenceEndDate(allDays);
   const effectiveEndDate =
@@ -335,7 +425,9 @@ export function buildAnalytics(
     effectiveEndDate,
     period,
     settings.weekMode,
-    settings.weekStartsOn
+    settings.periodCalendarMode,
+    settings.weekStartsOn,
+    focusedMonth
   );
 
   const dayMap = new Map<string, DayRecord>();
@@ -493,8 +585,9 @@ export function buildAnalytics(
       });
     }
   } else if (period === 'quarter') {
-    for (let w = 0; w < 13; w += 1) {
-      const wStart = addDays(startDate, w * 7);
+    const firstWeekStart = getWeekStart(startDate, settings.weekStartsOn);
+    for (let wStart = firstWeekStart; wStart <= endDate; wStart = addDays(wStart, 7)) {
+      const clampedStart = wStart < startDate ? startDate : wStart;
       const rawEnd = addDays(wStart, 6);
       const wEnd = rawEnd > endDate ? endDate : rawEnd;
 
@@ -502,9 +595,7 @@ export function buildAnalytics(
       let uniqueCount = 0;
       let defectsCount = 0;
 
-      for (let d = 0; d < 7; d += 1) {
-        const cur = addDays(wStart, d);
-        if (cur > wEnd) break;
+      for (let cur = clampedStart; cur <= wEnd; cur = addDays(cur, 1)) {
         const record = dayMap.get(cur);
         if (record) {
           positionsCount += record.positionCount;
@@ -514,10 +605,10 @@ export function buildAnalytics(
       }
 
       buckets.push({
-        key: `w-${wStart}`,
-        axisLabel: formatShortDateUk(wStart),
-        tooltipTitle: `${formatShortDateUk(wStart)} — ${formatDateUk(wEnd)}`,
-        startDate: wStart,
+        key: `w-${clampedStart}`,
+        axisLabel: formatShortDateUk(clampedStart),
+        tooltipTitle: `${formatShortDateUk(clampedStart)} — ${formatDateUk(wEnd)}`,
+        startDate: clampedStart,
         endDate: wEnd,
         positionsCount,
         uniqueCount,
@@ -526,14 +617,16 @@ export function buildAnalytics(
       });
     }
   } else {
-    const monthCount = period === 'halfYear' ? 6 : 12;
+    const startDt = parseIsoDate(startDate);
     const endDt = parseIsoDate(endDate);
+    let curYear = startDt.getUTCFullYear();
+    let curMonth = startDt.getUTCMonth();
     const endYear = endDt.getUTCFullYear();
     const endMonth = endDt.getUTCMonth();
 
-    for (let m = monthCount - 1; m >= 0; m -= 1) {
-      const mStartDt = new Date(Date.UTC(endYear, endMonth - m, 1));
-      const mEndDt = new Date(Date.UTC(endYear, endMonth - m + 1, 0));
+    while (curYear < endYear || (curYear === endYear && curMonth <= endMonth)) {
+      const mStartDt = new Date(Date.UTC(curYear, curMonth, 1));
+      const mEndDt = new Date(Date.UTC(curYear, curMonth + 1, 0));
       const mStart = formatIsoDate(mStartDt);
       const rawMEnd = formatIsoDate(mEndDt);
       const mEnd = rawMEnd > endDate ? endDate : rawMEnd;
@@ -569,6 +662,12 @@ export function buildAnalytics(
         defectsCount,
         value: countMode === 'positions' ? positionsCount : uniqueCount,
       });
+
+      curMonth += 1;
+      if (curMonth > 11) {
+        curMonth = 0;
+        curYear += 1;
+      }
     }
   }
 

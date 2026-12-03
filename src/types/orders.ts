@@ -49,6 +49,8 @@ export type ListScope = 'period' | 'all';
 
 export type WeekMode = 'rolling7' | 'calendar';
 
+export type PeriodCalendarMode = 'rolling' | 'calendar';
+
 export type WeekStartsOn = 'monday' | 'sunday';
 
 export type TimeFormat = '24h' | '12h';
@@ -59,8 +61,16 @@ export interface ParserSectionRules {
   ignoredHeaders: string[];
 }
 
+export interface WorkFolderTemplate {
+  id: string;
+  name: string;
+  withDateByDefault: boolean;
+  folders: string[];
+}
+
 export interface AppSettings {
   weekMode: WeekMode;
+  periodCalendarMode: PeriodCalendarMode;
   weekStartsOn: WeekStartsOn;
   timeFormat: TimeFormat;
   parserRules: ParserSectionRules;
@@ -68,6 +78,9 @@ export interface AppSettings {
   autoCreateDailyTemplate: boolean;
   dailyTemplatePath: string;
   contextMenuEnabled: boolean;
+  workFolderTemplates: WorkFolderTemplate[];
+  lastWorkFolderTemplateId: string;
+  openCreatedWorkFolder: boolean;
 }
 
 export interface ChartBucket {

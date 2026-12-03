@@ -64,6 +64,17 @@ export interface ContextMenuToggleResult {
   error?: string;
 }
 
+export interface CreateFoldersPayload {
+  basePath: string;
+  folderName: string;
+}
+
+export interface CreateFoldersResult {
+  ok: boolean;
+  createdPath?: string;
+  error?: string;
+}
+
 export interface AppendEntryResult {
   ok: boolean;
   fileName?: string;
@@ -118,5 +129,18 @@ export interface OrderPulseDesktopApi {
   closeCaptureWindow: () => void;
   onQuickCaptureTriggered: (
     callback: (payload: QuickCapturePayload) => void
+  ) => () => void;
+
+  getPendingCreateFolders: () => Promise<CreateFoldersPayload | null>;
+  closeCreateFoldersWindow: () => void;
+  createWorkFolders: (
+    basePath: string,
+    dateSubfolder: string | null,
+    subfolders: string[],
+    openAfterCreate?: boolean
+  ) => Promise<CreateFoldersResult>;
+  pickFolderForWorkStructure: () => Promise<CreateFoldersPayload | null>;
+  onCreateFoldersTriggered: (
+    callback: (payload: CreateFoldersPayload) => void
   ) => () => void;
 }
