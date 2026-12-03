@@ -349,7 +349,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.5.0
+                v1.5.1
               </span>
             </div>
           </div>
@@ -1045,7 +1045,7 @@ export function SettingsView({
                   Оновлення програми
                 </h2>
                 <span className="px-1.5 py-0.5 rounded bg-[#090A0D] border border-[#1E212B] text-[11px] font-mono-tabular text-[#8E95A5]">
-                  v{updaterState?.currentVersion ?? '1.5.0'}
+                  v{updaterState?.currentVersion ?? '1.5.1'}
                 </span>
               </div>
               <p className="mt-1 text-[12px] text-[#8E95A5]">

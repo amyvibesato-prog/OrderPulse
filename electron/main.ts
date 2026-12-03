@@ -406,17 +406,42 @@ type CliAction =
   | { kind: 'create-folders'; folderPath: string };
 
 function parseCliActionFromArgv(argv: string[]): CliAction | null {
-  for (let i = 0; i < argv.length - 1; i += 1) {
-    if (argv[i] === '--capture-orders' && argv[i + 1]) {
-      return { kind: 'capture', target: 'orders', folderPath: argv[i + 1] };
+  const cleanArgPath = (raw: string): string => raw.trim().replace(/^"+|"+$/g, '');
+
+  for (const arg of argv) {
+    if (arg.startsWith('--capture-orders=')) {
+      const folderPath = cleanArgPath(arg.slice('--capture-orders='.length));
+      if (folderPath) return { kind: 'capture', target: 'orders', folderPath };
     }
-    if (argv[i] === '--capture-defects' && argv[i + 1]) {
-      return { kind: 'capture', target: 'defects', folderPath: argv[i + 1] };
+    if (arg.startsWith('--capture-defects=')) {
+      const folderPath = cleanArgPath(arg.slice('--capture-defects='.length));
+      if (folderPath) return { kind: 'capture', target: 'defects', folderPath };
     }
-    if (argv[i] === '--create-folders' && argv[i + 1]) {
-      return { kind: 'create-folders', folderPath: argv[i + 1] };
+    if (arg.startsWith('--create-folders=')) {
+      const folderPath = cleanArgPath(arg.slice('--create-folders='.length));
+      if (folderPath) return { kind: 'create-folders', folderPath };
     }
   }
+
+  // Fallback for separate "--flag" + positional path (Chromium may inject --flags in between)
+  const positionalPaths = argv
+    .slice(1)
+    .filter((arg) => arg.length > 0 && !arg.startsWith('--'))
+    .map(cleanArgPath)
+    .filter(Boolean);
+  const firstPath = positionalPaths[positionalPaths.length - 1] ?? '';
+  if (firstPath) {
+    if (argv.includes('--capture-orders')) {
+      return { kind: 'capture', target: 'orders', folderPath: firstPath };
+    }
+    if (argv.includes('--capture-defects')) {
+      return { kind: 'capture', target: 'defects', folderPath: firstPath };
+    }
+    if (argv.includes('--create-folders')) {
+      return { kind: 'create-folders', folderPath: firstPath };
+    }
+  }
+
   return null;
 }
 
@@ -496,22 +521,22 @@ async function applyExplorerContextMenu(enabled: boolean): Promise<{
     await registerEntry(
       orderKey,
       'OrderPulse: Додати в Замовлення',
-      '--capture-orders "%1"'
+      '"--capture-orders=%1"'
     );
     await registerEntry(
       defectKey,
       'OrderPulse: Додати в Брак',
-      '--capture-defects "%1"'
+      '"--capture-defects=%1"'
     );
     await registerEntry(
       foldersKey,
       'OrderPulse: Створити робочі папки',
-      '--create-folders "%1"'
+      '"--create-folders=%1"'
     );
     await registerEntry(
       bgFoldersKey,
       'OrderPulse: Створити робочі папки',
-      '--create-folders "%V"'
+      '"--create-folders=%V"'
     );
 
     automationConfig.contextMenuEnabled = true;
