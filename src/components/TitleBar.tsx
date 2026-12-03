@@ -1,4 +1,5 @@
-import { Minus, PictureInPicture2, Square, X } from 'lucide-react';
+import { Download, Minus, PictureInPicture2, Square, X } from 'lucide-react';
+import type { UpdaterState } from '../types/desktopBridge';
 
 interface ElectronWindowApi {
   minimize?: () => void;
@@ -12,9 +13,15 @@ interface ElectronAwareWindow extends Window {
 
 interface TitleBarProps {
   onOpenWidget?: () => void;
+  updaterState?: UpdaterState | null;
+  onOpenUpdater?: () => void;
 }
 
-export function TitleBar({ onOpenWidget }: TitleBarProps) {
+export function TitleBar({
+  onOpenWidget,
+  updaterState,
+  onOpenUpdater,
+}: TitleBarProps) {
   const electronApi = (window as ElectronAwareWindow).electronAPI;
 
   return (
@@ -40,7 +47,7 @@ export function TitleBar({ onOpenWidget }: TitleBarProps) {
           OrderPulse
         </span>
         <span className="text-[11px] font-mono-tabular text-[#6B7280] whitespace-nowrap">
-          1.1.0v
+          1.2.0v
         </span>
 
         {onOpenWidget && (
@@ -54,6 +61,32 @@ export function TitleBar({ onOpenWidget }: TitleBarProps) {
             <span>Віджет</span>
           </button>
         )}
+
+        {onOpenUpdater &&
+          updaterState &&
+          (updaterState.status === 'available' ||
+            updaterState.status === 'downloading' ||
+            updaterState.status === 'downloaded') && (
+            <button
+              type="button"
+              onClick={onOpenUpdater}
+              title={
+                updaterState.status === 'downloaded'
+                  ? 'Оновлення готове до встановлення'
+                  : 'Доступна нова версія OrderPulse'
+              }
+              className="app-region-no-drag ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-medium font-mono-tabular bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.38)] text-[#06B6D4] hover:bg-[rgba(6,182,212,0.22)] transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+            >
+              <Download className="w-3 h-3" strokeWidth={2} />
+              <span>
+                {updaterState.status === 'downloaded'
+                  ? `Оновити до v${updaterState.availableVersion ?? ''}`
+                  : updaterState.status === 'downloading'
+                    ? `Завантаження ${updaterState.progress ?? 0}%`
+                    : `Доступно v${updaterState.availableVersion ?? ''}`}
+              </span>
+            </button>
+          )}
       </div>
 
       <div className="app-region-no-drag flex items-center gap-1">

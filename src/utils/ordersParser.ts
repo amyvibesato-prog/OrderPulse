@@ -1,9 +1,16 @@
 import type {
   DayRecord,
   OrderEntry,
+  ParserSectionRules,
   ParseWarning,
   ParseWarningKind,
 } from '../types/orders';
+
+const DEFAULT_SECTION_RULES: ParserSectionRules = {
+  ordersHeaders: ['Замовлення', 'Закриті замовлення'],
+  defectsHeaders: ['Брак'],
+  ignoredHeaders: ['Обід'],
+};
 
 const ORDER_FILE_REGEX = /^\d{4}-\d{2}-\d{2}\.md$/;
 
@@ -30,19 +37,22 @@ function stripMarkdownFormatting(text: string): string {
   return text.replace(/\*\*/g, '').replace(/__/g, '').trim();
 }
 
-function isOrdersSectionHeader(title: string): boolean {
-  const normalized = stripMarkdownFormatting(title).toLowerCase();
-  return normalized === 'замовлення' || normalized === 'закриті замовлення';
+function normalizeSectionRule(text: string): string {
+  return stripMarkdownFormatting(text.replace(/^#+\s*/, '')).toLowerCase();
 }
 
-function isDefectsSectionHeader(title: string): boolean {
-  const normalized = stripMarkdownFormatting(title).toLowerCase();
-  return normalized === 'брак';
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function isLunchEntryHeader(title: string): boolean {
-  const normalized = stripMarkdownFormatting(title).toLowerCase();
-  return /^обід(?:$|\s|[:(\-—–])/.test(normalized);
+function matchesIgnoredHeader(normalizedTitle: string, ignoredNormalized: string[]): boolean {
+  for (const rule of ignoredNormalized) {
+    if (!rule) continue;
+    if (normalizedTitle === rule) return true;
+    const prefixRe = new RegExp(`^${escapeRegExp(rule)}(?:$|\\s|[:(\\-—–])`);
+    if (prefixRe.test(normalizedTitle)) return true;
+  }
+  return false;
 }
 
 function levenshtein(a: string, b: string): number {
@@ -210,10 +220,24 @@ function cleanNetworkPathLine(line: string): string {
   return trimmed;
 }
 
-export function parseOrderDayMarkdown(fileName: string, content: string): DayRecord {
+export function parseOrderDayMarkdown(
+  fileName: string,
+  content: string,
+  sectionRules: ParserSectionRules = DEFAULT_SECTION_RULES
+): DayRecord {
   const cleanFileName = fileName.trim();
   const date = cleanFileName.replace(/\.md$/i, '');
   const lines = content.split(/\r?\n/);
+
+  const ordersHeaderSet = new Set(
+    sectionRules.ordersHeaders.map(normalizeSectionRule).filter(Boolean)
+  );
+  const defectsHeaderSet = new Set(
+    sectionRules.defectsHeaders.map(normalizeSectionRule).filter(Boolean)
+  );
+  const ignoredNormalized = sectionRules.ignoredHeaders
+    .map(normalizeSectionRule)
+    .filter(Boolean);
 
   const orders: OrderEntry[] = [];
   const defects: OrderEntry[] = [];
@@ -277,19 +301,19 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
       const headingTitle = headingMatch[2];
 
       if (headingLevel === 4) {
-        if (isOrdersSectionHeader(headingTitle)) {
+        const normalized = stripMarkdownFormatting(headingTitle).toLowerCase();
+        if (ordersHeaderSet.has(normalized)) {
           section = 'orders';
           currentUnknownHeading = null;
-        } else if (isDefectsSectionHeader(headingTitle)) {
+        } else if (defectsHeaderSet.has(normalized)) {
           section = 'defects';
           currentUnknownHeading = null;
-        } else if (isLunchEntryHeader(headingTitle)) {
+        } else if (matchesIgnoredHeader(normalized, ignoredNormalized)) {
           section = 'ignored';
           inLunchBlock = true;
           currentUnknownHeading = null;
         } else {
           section = 'ignored';
-          const normalized = stripMarkdownFormatting(headingTitle).toLowerCase();
           if (!KNOWN_NON_ORDER_SECTIONS.has(normalized)) {
             currentUnknownHeading = {
               lineNumber,
@@ -310,13 +334,14 @@ export function parseOrderDayMarkdown(fileName: string, content: string): DayRec
       continue;
     }
 
-    // Level 5 headings represent individual order/defect entries or ##### Обід
-    const entryMatch = trimmed.match(/^#{5}\s+(.+)$/);
+    // Level 5–6 headings represent individual order/defect entries or ignored blocks (e.g. ##### Обід)
+    const entryMatch = trimmed.match(/^#{5,6}\s+(.+)$/);
     if (entryMatch) {
       const entryTitle = entryMatch[1];
+      const normalizedEntryTitle = stripMarkdownFormatting(entryTitle).toLowerCase();
 
-      if (isLunchEntryHeader(entryTitle)) {
-        // Explicitly ignore ##### Обід and all following lines until next #### or EOF
+      if (matchesIgnoredHeader(normalizedEntryTitle, ignoredNormalized)) {
+        // Explicitly ignore configured ignored block headers (e.g. ##### Обід) and all following lines until next #### or EOF
         section = 'ignored';
         inLunchBlock = true;
         currentUnknownHeading = null;

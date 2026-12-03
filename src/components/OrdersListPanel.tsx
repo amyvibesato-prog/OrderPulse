@@ -6,11 +6,14 @@ import type {
   DayRecord,
   ListScope,
   OrderEntry,
+  TimeFormat,
 } from '../types/orders';
 import {
   formatDateUk,
+  formatHourAxisLabel,
   formatRelativeDayLabel,
   formatShortDateUk,
+  formatTimeDisplay,
 } from '../utils/analytics';
 import { formatOrderCode, formatPluralUk } from '../utils/ordersParser';
 
@@ -22,6 +25,7 @@ interface OrdersListPanelProps {
   listScope: ListScope;
   selectedBucket: ChartBucket | null;
   showDefectsOnly: boolean;
+  timeFormat: TimeFormat;
   isLoading: boolean;
   onScopeChange: (scope: ListScope) => void;
   onClearBucket: () => void;
@@ -126,6 +130,7 @@ export function OrdersListPanel({
   listScope,
   selectedBucket,
   showDefectsOnly,
+  timeFormat,
   isLoading,
   onScopeChange,
   onClearBucket,
@@ -383,9 +388,10 @@ export function OrdersListPanel({
   const pinnedChipLabel = useMemo(() => {
     if (!selectedBucket) return null;
     if (selectedBucket.hour !== undefined) {
-      return `${formatDateUk(selectedBucket.startDate)} · ${String(
-        selectedBucket.hour
-      ).padStart(2, '0')}:00`;
+      return `${formatDateUk(selectedBucket.startDate)} · ${formatHourAxisLabel(
+        selectedBucket.hour,
+        timeFormat
+      )}`;
     }
     if (selectedBucket.startDate === selectedBucket.endDate) {
       return formatDateUk(selectedBucket.startDate);
@@ -393,7 +399,7 @@ export function OrdersListPanel({
     return `${formatShortDateUk(selectedBucket.startDate)}–${formatShortDateUk(
       selectedBucket.endDate
     )}`;
-  }, [selectedBucket]);
+  }, [selectedBucket, timeFormat]);
 
   const countBadgeText =
     trimmedQuery && filteredCount !== totalInScopeCount
@@ -685,7 +691,7 @@ export function OrdersListPanel({
 
                           {entry.time && (
                             <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
-                              {entry.time}
+                              {formatTimeDisplay(entry.time, timeFormat)}
                             </span>
                           )}
 
@@ -781,7 +787,7 @@ export function OrdersListPanel({
 
                           {row.time && (
                             <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
-                              {row.time}
+                              {formatTimeDisplay(row.time, timeFormat)}
                             </span>
                           )}
 
@@ -861,7 +867,7 @@ export function OrdersListPanel({
                                   </span>
                                   {sub.time && (
                                     <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
-                                      {sub.time}
+                                      {formatTimeDisplay(sub.time, timeFormat)}
                                     </span>
                                   )}
                                   {sub.networkPath && (

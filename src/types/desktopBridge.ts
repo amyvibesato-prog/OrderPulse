@@ -19,6 +19,24 @@ export interface OpenPathResult {
   error?: string;
 }
 
+export type UpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+  | 'unsupported';
+
+export interface UpdaterState {
+  status: UpdaterStatus;
+  currentVersion: string;
+  availableVersion?: string;
+  progress?: number;
+  error?: string;
+}
+
 export interface OrderPulseDesktopApi {
   isDesktopApp: boolean;
 
@@ -39,4 +57,10 @@ export interface OrderPulseDesktopApi {
   closeWidget: () => void;
   openMainWindow: () => void;
   onWidgetStateChanged: (callback: (state: WidgetPublicState) => void) => () => void;
+
+  getUpdaterState: () => Promise<UpdaterState>;
+  checkForUpdates: () => Promise<UpdaterState>;
+  downloadUpdate: () => Promise<UpdaterState>;
+  installUpdate: () => void;
+  onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => () => void;
 }

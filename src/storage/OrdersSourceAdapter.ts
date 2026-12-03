@@ -1,10 +1,12 @@
-import type { DayRecord } from '../types/orders';
+import type { RawOrderFile } from '../types/desktopBridge';
+import type { DayRecord, ParserSectionRules } from '../types/orders';
 import { isValidOrderFileName, parseOrderDayMarkdown } from '../utils/ordersParser';
 
 export interface OrdersSourceAdapter {
   getSourceLabel(): string;
   pickFolder(): Promise<boolean>;
-  loadAllDays(): Promise<DayRecord[]>;
+  loadAllRawFiles(): Promise<RawOrderFile[]>;
+  loadAllDays(sectionRules?: ParserSectionRules): Promise<DayRecord[]>;
 }
 
 interface DirectoryFileEntry {
@@ -153,7 +155,7 @@ export class FileSystemSourceAdapter implements OrdersSourceAdapter {
     return true;
   }
 
-  async loadAllDays(): Promise<DayRecord[]> {
+  async loadAllRawFiles(): Promise<RawOrderFile[]> {
     let files: File[] = [];
 
     if (this.dirHandle) {
@@ -162,13 +164,18 @@ export class FileSystemSourceAdapter implements OrdersSourceAdapter {
       files = this.cachedFiles;
     }
 
-    const parsedDays = await Promise.all(
-      files.map(async (file) => {
-        const text = await file.text();
-        return parseOrderDayMarkdown(file.name, text);
-      })
+    return Promise.all(
+      files.map(async (file) => ({
+        fileName: file.name,
+        content: await file.text(),
+      }))
     );
+  }
 
-    return parsedDays.sort((a, b) => b.date.localeCompare(a.date));
+  async loadAllDays(sectionRules?: ParserSectionRules): Promise<DayRecord[]> {
+    const rawFiles = await this.loadAllRawFiles();
+    return rawFiles
+      .map((f) => parseOrderDayMarkdown(f.fileName, f.content, sectionRules))
+      .sort((a, b) => b.date.localeCompare(a.date));
   }
 }

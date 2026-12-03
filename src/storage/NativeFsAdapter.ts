@@ -1,5 +1,5 @@
-import type { OrderPulseDesktopApi } from '../types/desktopBridge';
-import type { DayRecord } from '../types/orders';
+import type { OrderPulseDesktopApi, RawOrderFile } from '../types/desktopBridge';
+import type { DayRecord, ParserSectionRules } from '../types/orders';
 import { parseOrderDayMarkdown } from '../utils/ordersParser';
 import type { OrdersSourceAdapter } from './OrdersSourceAdapter';
 
@@ -29,7 +29,7 @@ export class NativeFsAdapter implements OrdersSourceAdapter {
     return true;
   }
 
-  async loadAllDays(): Promise<DayRecord[]> {
+  async loadAllRawFiles(): Promise<RawOrderFile[]> {
     const api = getDesktopApi();
     if (!api) return [];
 
@@ -38,9 +38,13 @@ export class NativeFsAdapter implements OrdersSourceAdapter {
       ? `Obsidian / ${cfg.folderName}`
       : `${cfg.folderName} (папку не знайдено)`;
 
-    const rawFiles = await api.readAllOrderFiles();
+    return api.readAllOrderFiles();
+  }
+
+  async loadAllDays(sectionRules?: ParserSectionRules): Promise<DayRecord[]> {
+    const rawFiles = await this.loadAllRawFiles();
     return rawFiles
-      .map((f) => parseOrderDayMarkdown(f.fileName, f.content))
+      .map((f) => parseOrderDayMarkdown(f.fileName, f.content, sectionRules))
       .sort((a, b) => b.date.localeCompare(a.date));
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, EyeOff, Folder, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { Check, ExternalLink, EyeOff, Folder, RefreshCw, RotateCcw, Settings, X } from 'lucide-react';
 import type { CountMode, ParseWarning, PeriodWindow } from '../types/orders';
 import { formatOrderCode, formatPluralUk } from '../utils/ordersParser';
 
@@ -23,6 +23,7 @@ interface HeaderBarProps {
   onAcceptWarning: (warningKey: string) => void;
   onResetWarning: (warningKey: string) => void;
   onOpenInObsidian: (fileName: string) => void;
+  onOpenSettings: () => void;
 }
 
 const PERIOD_OPTIONS: { value: PeriodWindow; label: string }[] = [
@@ -52,6 +53,7 @@ export function HeaderBar({
   onAcceptWarning,
   onResetWarning,
   onOpenInObsidian,
+  onOpenSettings,
 }: HeaderBarProps) {
   const [isWarningsOpen, setIsWarningsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<WarningsTab>('active');
@@ -212,6 +214,16 @@ export function HeaderBar({
             Замовлення
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title="Налаштування"
+          aria-label="Відкрити налаштування"
+          className="h-[30px] w-[30px] inline-flex items-center justify-center rounded-[8px] bg-[#0E1014] border border-[#1E212B] text-[#8E95A5] hover:text-[#F4F4F5] hover:border-[#2C3140] hover:bg-[#151820] transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+        >
+          <Settings className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
 

@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { OrderPulseDesktopApi, WidgetPublicState } from '../src/types/desktopBridge';
+import type {
+  OrderPulseDesktopApi,
+  UpdaterState,
+  WidgetPublicState,
+} from '../src/types/desktopBridge';
 
 const electronAPI: OrderPulseDesktopApi = {
   isDesktopApp: true,
@@ -43,6 +47,22 @@ const electronAPI: OrderPulseDesktopApi = {
     ipcRenderer.on('widget:state-changed', listener);
     return () => {
       ipcRenderer.removeListener('widget:state-changed', listener);
+    };
+  },
+
+  getUpdaterState: () => ipcRenderer.invoke('updater:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => {
+    ipcRenderer.send('updater:install');
+  },
+  onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: UpdaterState) => {
+      callback(state);
+    };
+    ipcRenderer.on('updater:state', listener);
+    return () => {
+      ipcRenderer.removeListener('updater:state', listener);
     };
   },
 };

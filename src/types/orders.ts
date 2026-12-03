@@ -47,6 +47,25 @@ export type CountMode = 'positions' | 'unique';
 
 export type ListScope = 'period' | 'all';
 
+export type WeekMode = 'rolling7' | 'calendar';
+
+export type WeekStartsOn = 'monday' | 'sunday';
+
+export type TimeFormat = '24h' | '12h';
+
+export interface ParserSectionRules {
+  ordersHeaders: string[];
+  defectsHeaders: string[];
+  ignoredHeaders: string[];
+}
+
+export interface AppSettings {
+  weekMode: WeekMode;
+  weekStartsOn: WeekStartsOn;
+  timeFormat: TimeFormat;
+  parserRules: ParserSectionRules;
+}
+
 export interface ChartBucket {
   key: string;
   axisLabel: string;

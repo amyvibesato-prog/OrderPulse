@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import type { UpdaterState } from '../src/types/desktopBridge';
 
 interface WindowState {
   x?: number;
@@ -48,6 +50,78 @@ let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
 let activeFolderPath: string = DEFAULT_ORDERS_FOLDER;
 let activeWatcher: fsSync.FSWatcher | null = null;
 let watchDebounceTimer: NodeJS.Timeout | null = null;
+
+let updaterState: UpdaterState = {
+  status: 'idle',
+  currentVersion: app.getVersion(),
+};
+
+function setUpdaterState(next: Partial<UpdaterState>): UpdaterState {
+  updaterState = {
+    ...updaterState,
+    ...next,
+    currentVersion: app.getVersion(),
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('updater:state', updaterState);
+  }
+  return updaterState;
+}
+
+function setupAutoUpdater(): void {
+  if (!app.isPackaged) {
+    setUpdaterState({ status: 'unsupported' });
+    return;
+  }
+
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    setUpdaterState({ status: 'checking', error: undefined, progress: undefined });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    setUpdaterState({
+      status: 'available',
+      availableVersion: info.version,
+      error: undefined,
+      progress: undefined,
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    setUpdaterState({
+      status: 'not-available',
+      availableVersion: undefined,
+      error: undefined,
+      progress: undefined,
+    });
+  });
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    setUpdaterState({
+      status: 'downloading',
+      progress: Math.round(progressObj.percent),
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    setUpdaterState({
+      status: 'downloaded',
+      availableVersion: info.version,
+      progress: 100,
+      error: undefined,
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    setUpdaterState({
+      status: 'error',
+      error: err instanceof Error ? err.message : 'Помилка перевірки оновлень.',
+    });
+  });
+}
 
 function getIconPath(): string {
   return app.isPackaged
@@ -614,6 +688,49 @@ function registerIpcHandlers(): void {
   ipcMain.on('widget:open-main', () => {
     createMainWindow();
   });
+
+  ipcMain.handle('updater:get-state', () => {
+    return updaterState;
+  });
+
+  ipcMain.handle('updater:check', async () => {
+    if (!app.isPackaged) {
+      return setUpdaterState({ status: 'unsupported' });
+    }
+    try {
+      setUpdaterState({ status: 'checking', error: undefined });
+      await autoUpdater.checkForUpdates();
+    } catch (err) {
+      setUpdaterState({
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Не вдалося перевірити оновлення.',
+      });
+    }
+    return updaterState;
+  });
+
+  ipcMain.handle('updater:download', async () => {
+    if (!app.isPackaged) {
+      return setUpdaterState({ status: 'unsupported' });
+    }
+    try {
+      setUpdaterState({ status: 'downloading', progress: 0, error: undefined });
+      await autoUpdater.downloadUpdate();
+    } catch (err) {
+      setUpdaterState({
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Не вдалося завантажити оновлення.',
+      });
+    }
+    return updaterState;
+  });
+
+  ipcMain.on('updater:install', () => {
+    if (!app.isPackaged) return;
+    isQuitting = true;
+    stopWatcher();
+    autoUpdater.quitAndInstall(false, true);
+  });
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();
@@ -629,12 +746,19 @@ if (!singleInstanceLock) {
     widgetState = loadWidgetState();
 
     registerIpcHandlers();
+    setupAutoUpdater();
     createTray();
     startWatcher(activeFolderPath);
 
     createMainWindow();
     if (widgetState.enabled) {
       createWidgetWindow();
+    }
+
+    if (app.isPackaged) {
+      setTimeout(() => {
+        void autoUpdater.checkForUpdates().catch(() => {});
+      }, 4500);
     }
 
     app.on('activate', () => {

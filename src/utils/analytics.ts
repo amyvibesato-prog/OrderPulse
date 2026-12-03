@@ -1,10 +1,25 @@
 import type {
+  AppSettings,
   ChartBucket,
   CountMode,
   DayRecord,
   KpiMetrics,
   PeriodWindow,
+  TimeFormat,
+  WeekMode,
+  WeekStartsOn,
 } from '../types/orders';
+
+const FALLBACK_SETTINGS: AppSettings = {
+  weekMode: 'rolling7',
+  weekStartsOn: 'monday',
+  timeFormat: '24h',
+  parserRules: {
+    ordersHeaders: ['Замовлення', 'Закриті замовлення'],
+    defectsHeaders: ['Брак'],
+    ignoredHeaders: ['Обід'],
+  },
+};
 
 const UK_MONTHS_NOMINATIVE = [
   'Січень',
@@ -80,12 +95,52 @@ export function addDays(isoDate: string, deltaDays: number): string {
   return formatIsoDate(dt);
 }
 
-export function getIsoWeekMonday(isoDate: string): string {
+export function getWeekStart(isoDate: string, weekStartsOn: WeekStartsOn): string {
   const dt = parseIsoDate(isoDate);
   const dayOfWeek = dt.getUTCDay(); // 0=Sun..6=Sat
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  dt.setUTCDate(dt.getUTCDate() + diffToMonday);
+  const diff =
+    weekStartsOn === 'sunday'
+      ? -dayOfWeek
+      : dayOfWeek === 0
+      ? -6
+      : 1 - dayOfWeek;
+  dt.setUTCDate(dt.getUTCDate() + diff);
   return formatIsoDate(dt);
+}
+
+export function getIsoWeekMonday(isoDate: string): string {
+  return getWeekStart(isoDate, 'monday');
+}
+
+export function formatTimeDisplay(hhmm: string, timeFormat: TimeFormat): string {
+  if (timeFormat === '24h') return hhmm;
+  const parts = hhmm.split(':');
+  if (parts.length < 2) return hhmm;
+  const h = Number(parts[0]);
+  const m = parts[1];
+  if (Number.isNaN(h)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m} ${suffix}`;
+}
+
+export function formatHourAxisLabel(hour: number, timeFormat: TimeFormat): string {
+  if (timeFormat === '24h') {
+    return `${String(hour).padStart(2, '0')}:00`;
+  }
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12} ${suffix}`;
+}
+
+export function formatHourRangeTooltip(hour: number, timeFormat: TimeFormat): string {
+  if (timeFormat === '24h') {
+    const hh = String(hour).padStart(2, '0');
+    return `${hh}:00–${hh}:59`;
+  }
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}:00 ${suffix}–${h12}:59 ${suffix}`;
 }
 
 export function formatDateUk(isoDate: string): string {
@@ -138,7 +193,9 @@ export function getReferenceEndDate(days: DayRecord[]): string {
 
 function getPeriodDateBounds(
   referenceEndDate: string,
-  period: PeriodWindow
+  period: PeriodWindow,
+  weekMode: WeekMode,
+  weekStartsOn: WeekStartsOn
 ): {
   startDate: string;
   endDate: string;
@@ -158,6 +215,12 @@ function getPeriodDateBounds(
   }
 
   if (period === 'week') {
+    if (weekMode === 'calendar') {
+      const startDate = getWeekStart(endDate, weekStartsOn);
+      const prevEndDate = addDays(startDate, -1);
+      const prevStartDate = addDays(startDate, -7);
+      return { startDate, endDate, prevStartDate, prevEndDate };
+    }
     const startDate = addDays(endDate, -6);
     const prevEndDate = addDays(startDate, -1);
     const prevStartDate = addDays(prevEndDate, -6);
@@ -172,8 +235,8 @@ function getPeriodDateBounds(
   }
 
   if (period === 'quarter') {
-    const currentWeekMon = getIsoWeekMonday(endDate);
-    const startDate = addDays(currentWeekMon, -12 * 7);
+    const currentWeekStart = getWeekStart(endDate, weekStartsOn);
+    const startDate = addDays(currentWeekStart, -12 * 7);
     const prevEndDate = addDays(startDate, -1);
     const prevStartDate = addDays(startDate, -13 * 7);
     return { startDate, endDate, prevStartDate, prevEndDate };
@@ -258,14 +321,17 @@ export function buildAnalytics(
   allDays: DayRecord[],
   period: PeriodWindow,
   countMode: CountMode,
-  focusedDayDate?: string | null
+  focusedDayDate?: string | null,
+  settings: AppSettings = FALLBACK_SETTINGS
 ): AnalyticsResult {
   const referenceEndDate = getReferenceEndDate(allDays);
   const effectiveEndDate =
     period === 'day' && focusedDayDate ? focusedDayDate : referenceEndDate;
   const { startDate, endDate, prevStartDate, prevEndDate } = getPeriodDateBounds(
     effectiveEndDate,
-    period
+    period,
+    settings.weekMode,
+    settings.weekStartsOn
   );
 
   const dayMap = new Map<string, DayRecord>();
@@ -323,8 +389,8 @@ export function buildAnalytics(
         const hh = String(h).padStart(2, '0');
         buckets.push({
           key: `${endDate}-${hh}`,
-          axisLabel: `${hh}:00`,
-          tooltipTitle: `${formatDateUk(endDate)} · ${hh}:00–${hh}:59`,
+          axisLabel: formatHourAxisLabel(h, settings.timeFormat),
+          tooltipTitle: `${formatDateUk(endDate)} · ${formatHourRangeTooltip(h, settings.timeFormat)}`,
           startDate: endDate,
           endDate,
           positionsCount: 0,
@@ -383,8 +449,8 @@ export function buildAnalytics(
 
           buckets.push({
             key: `${endDate}-${hh}`,
-            axisLabel: `${hh}:00`,
-            tooltipTitle: `${formatDateUk(endDate)} · ${hh}:00–${hh}:59`,
+            axisLabel: formatHourAxisLabel(h, settings.timeFormat),
+            tooltipTitle: `${formatDateUk(endDate)} · ${formatHourRangeTooltip(h, settings.timeFormat)}`,
             startDate: endDate,
             endDate,
             positionsCount,
@@ -397,9 +463,7 @@ export function buildAnalytics(
       }
     }
   } else if (period === 'week' || period === 'month') {
-    const totalDays = period === 'week' ? 7 : 30;
-    for (let i = 0; i < totalDays; i += 1) {
-      const iso = addDays(startDate, i);
+    for (let iso = startDate; iso <= endDate; iso = addDays(iso, 1)) {
       const record = dayMap.get(iso);
       if (!record || (record.positionCount === 0 && record.defects.length === 0)) {
         continue;

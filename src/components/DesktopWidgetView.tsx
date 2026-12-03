@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Folder, Lock, Unlock, X } from 'lucide-react';
-import type { CountMode, DayRecord } from '../types/orders';
+import type { AppSettings, CountMode, DayRecord } from '../types/orders';
 import { buildAnalytics } from '../utils/analytics';
 import { ProductivityChart } from './ProductivityChart';
 
@@ -21,6 +21,7 @@ interface ElectronAwareWindow extends Window {
 
 interface DesktopWidgetViewProps {
   days: DayRecord[];
+  settings: AppSettings;
   isLoading: boolean;
   onPickFolder: () => void;
   onExitWidget: () => void;
@@ -34,6 +35,7 @@ const WIDGET_PERIODS: { value: WidgetPeriod; label: string }[] = [
 
 export function DesktopWidgetView({
   days,
+  settings,
   isLoading,
   onPickFolder,
   onExitWidget,
@@ -43,8 +45,8 @@ export function DesktopWidgetView({
   const [isLocked, setIsLocked] = useState<boolean>(false);
 
   const analytics = useMemo(
-    () => buildAnalytics(days, period, countMode),
-    [days, period, countMode]
+    () => buildAnalytics(days, period, countMode, null, settings),
+    [days, period, countMode, settings]
   );
 
   const electronApi = (window as ElectronAwareWindow).electronAPI;

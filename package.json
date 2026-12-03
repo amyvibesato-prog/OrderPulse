@@ -4,7 +4,7 @@
   "description": "Локальна offline-first утиліта для Windows (Electron + React + TypeScript) для аналітики закритих замовлень з Obsidian",
   "author": "MonoVoice",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
@@ -23,6 +23,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"

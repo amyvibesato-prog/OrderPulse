@@ -5,6 +5,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { KpiRow } from './components/KpiRow';
 import { OrdersListPanel } from './components/OrdersListPanel';
 import { ProductivityChart } from './components/ProductivityChart';
+import { SettingsView } from './components/SettingsView';
 import { TitleBar } from './components/TitleBar';
 import { ToastContainer } from './components/ToastContainer';
 import {
@@ -12,15 +13,22 @@ import {
   type OrdersSourceAdapter,
 } from './storage/OrdersSourceAdapter';
 import { getDesktopApi, NativeFsAdapter } from './storage/NativeFsAdapter';
+import type { RawOrderFile, UpdaterState } from './types/desktopBridge';
 import type {
+  AppSettings,
   CountMode,
-  DayRecord,
   ListScope,
   PeriodWindow,
   ToastMessage,
   WarningOverridesMap,
 } from './types/orders';
-import { buildAnalytics } from './utils/analytics';
+import { buildAnalytics, formatTimeDisplay } from './utils/analytics';
+import { parseOrderDayMarkdown } from './utils/ordersParser';
+import {
+  loadAppSettings,
+  saveAppSettings,
+  SETTINGS_STORAGE_KEY,
+} from './utils/settingsStore';
 import {
   applyWarningOverrides,
   loadWarningOverrides,
@@ -50,7 +58,7 @@ export default function App() {
   const [activeAdapter, setActiveAdapter] = useState<OrdersSourceAdapter>(() =>
     desktopApi ? nativeAdapterRef.current : fsAdapterRef.current
   );
-  const [days, setDays] = useState<DayRecord[]>([]);
+  const [rawFiles, setRawFiles] = useState<RawOrderFile[]>([]);
   const [sourceLabel, setSourceLabel] = useState<string>(() =>
     desktopApi ? nativeAdapterRef.current.getSourceLabel() : fsAdapterRef.current.getSourceLabel()
   );
@@ -68,15 +76,59 @@ export default function App() {
   const [warningOverrides, setWarningOverrides] = useState<WarningOverridesMap>(() =>
     loadWarningOverrides()
   );
+  const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [updaterState, setUpdaterState] = useState<UpdaterState | null>(null);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getUpdaterState().then((state) => {
+      if (mounted && state) setUpdaterState(state);
+    });
+    const unsub = desktopApi.onUpdaterStateChanged((state) => {
+      setUpdaterState(state);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [desktopApi]);
+
+  const handleCheckUpdates = useCallback(() => {
+    if (!desktopApi) return;
+    void desktopApi.checkForUpdates().then((state) => {
+      if (state) setUpdaterState(state);
+    });
+  }, [desktopApi]);
+
+  const handleDownloadUpdate = useCallback(() => {
+    if (!desktopApi) return;
+    void desktopApi.downloadUpdate().then((state) => {
+      if (state) setUpdaterState(state);
+    });
+  }, [desktopApi]);
+
+  const handleInstallUpdate = useCallback(() => {
+    if (!desktopApi) return;
+    desktopApi.installUpdate();
+  }, [desktopApi]);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === WARNING_OVERRIDES_STORAGE_KEY) {
         setWarningOverrides(loadWarningOverrides());
+      } else if (e.key === SETTINGS_STORAGE_KEY) {
+        setSettings(loadAppSettings());
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const handleSettingsChange = useCallback((next: AppSettings) => {
+    setSettings(next);
+    saveAppSettings(next);
   }, []);
 
   const addToast = useCallback((text: string) => {
@@ -91,8 +143,8 @@ export default function App() {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const loadedDays = await adapter.loadAllDays();
-      setDays(loadedDays);
+      const loadedFiles = await adapter.loadAllRawFiles();
+      setRawFiles(loadedFiles);
       setSourceLabel(adapter.getSourceLabel());
       setLastUpdatedLabel(isRefresh ? formatTimeHm(new Date()) : 'щойно');
     } catch (err) {
@@ -184,6 +236,14 @@ export default function App() {
     setFocusedDayDate(null);
   }, []);
 
+  const days = useMemo(
+    () =>
+      rawFiles
+        .map((f) => parseOrderDayMarkdown(f.fileName, f.content, settings.parserRules))
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [rawFiles, settings.parserRules]
+  );
+
   const {
     resolvedDays,
     activeWarnings,
@@ -195,9 +255,16 @@ export default function App() {
   );
 
   const analytics = useMemo(
-    () => buildAnalytics(resolvedDays, period, countMode, focusedDayDate),
-    [resolvedDays, period, countMode, focusedDayDate]
+    () => buildAnalytics(resolvedDays, period, countMode, focusedDayDate, settings),
+    [resolvedDays, period, countMode, focusedDayDate, settings]
   );
+
+  const formattedLastUpdated = useMemo(() => {
+    if (/^\d{2}:\d{2}$/.test(lastUpdatedLabel)) {
+      return formatTimeDisplay(lastUpdatedLabel, settings.timeFormat);
+    }
+    return lastUpdatedLabel;
+  }, [lastUpdatedLabel, settings.timeFormat]);
 
   const handleIgnoreWarning = useCallback(
     (warningKey: string) => {
@@ -304,6 +371,7 @@ export default function App() {
     return (
       <DesktopWidgetView
         days={resolvedDays}
+        settings={settings}
         isLoading={isLoading}
         onPickFolder={handlePickFolder}
         onExitWidget={handleExitWidget}
@@ -313,90 +381,109 @@ export default function App() {
 
   return (
     <div className="min-h-screen lg:h-screen bg-[#050505] text-[#F4F4F5] flex flex-col lg:overflow-hidden">
-      <TitleBar onOpenWidget={handleOpenWidget} />
+      <TitleBar
+        onOpenWidget={handleOpenWidget}
+        updaterState={updaterState}
+        onOpenUpdater={() => setIsSettingsOpen(true)}
+      />
 
-      <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
-        <HeaderBar
-          sourceLabel={sourceLabel}
-          totalDaysCount={resolvedDays.length}
-          lastUpdatedLabel={lastUpdatedLabel}
-          period={period}
-          countMode={countMode}
-          warnings={activeWarnings}
-          ignoredWarnings={ignoredWarnings}
-          acceptedWarnings={acceptedWarnings}
-          isLoading={isLoading}
-          onPickFolder={handlePickFolder}
-          onRefresh={handleRefresh}
-          onPeriodChange={handlePeriodChange}
-          onCountModeChange={setCountMode}
-          onIgnoreWarning={handleIgnoreWarning}
-          onAcceptWarning={handleAcceptWarning}
-          onResetWarning={handleResetWarning}
-          onOpenInObsidian={handleOpenInObsidian}
+      {isSettingsOpen ? (
+        <SettingsView
+          settings={settings}
+          updaterState={updaterState}
+          onChange={handleSettingsChange}
+          onBack={() => setIsSettingsOpen(false)}
+          onNotify={addToast}
+          onCheckUpdates={desktopApi ? handleCheckUpdates : undefined}
+          onDownloadUpdate={desktopApi ? handleDownloadUpdate : undefined}
+          onInstallUpdate={desktopApi ? handleInstallUpdate : undefined}
         />
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 bg-[#151820] border border-[#D97706]/40 rounded-[9px] px-4 py-2.5 text-[12.5px] text-[#F4F4F5] shrink-0"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
-              <span className="truncate">{errorMsg}</span>
-            </div>
-            <button
-              type="button"
-              onClick={handlePickFolder}
-              className="px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-[#0E1014] border border-[#1E212B] hover:border-[#06B6D4]/50 transition-colors shrink-0"
-            >
-              Обрати іншу папку
-            </button>
-          </div>
-        )}
-
-        <KpiRow
-          kpi={analytics.kpi}
-          period={period}
-          isLoading={isLoading}
-          showDefectsOnly={showDefectsOnly}
-          onToggleDefects={handleToggleDefects}
-        />
-
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-          <ProductivityChart
-            buckets={analytics.buckets}
-            subtitleRange={analytics.kpi.subtitleRange}
+      ) : (
+        <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
+          <HeaderBar
+            sourceLabel={sourceLabel}
+            totalDaysCount={resolvedDays.length}
+            lastUpdatedLabel={formattedLastUpdated}
             period={period}
-            selectedBucketKey={selectedBucketKey}
-            focusedDayDate={focusedDayDate}
-            avgPerWorkingDay={analytics.kpi.avgPerWorkingDay}
-            hasMissingTimestamps={analytics.hasMissingTimestamps}
-            hasData={days.length > 0}
+            countMode={countMode}
+            warnings={activeWarnings}
+            ignoredWarnings={ignoredWarnings}
+            acceptedWarnings={acceptedWarnings}
             isLoading={isLoading}
-            onSelectBucket={handleSelectBucket}
-            onDrillDownDay={handleDrillDownDay}
-            onClearFocusedDay={handleClearFocusedDay}
+            onPickFolder={handlePickFolder}
+            onRefresh={handleRefresh}
+            onPeriodChange={handlePeriodChange}
+            onCountModeChange={setCountMode}
+            onIgnoreWarning={handleIgnoreWarning}
+            onAcceptWarning={handleAcceptWarning}
+            onResetWarning={handleResetWarning}
+            onOpenInObsidian={handleOpenInObsidian}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
 
-          <OrdersListPanel
-            allDays={resolvedDays}
-            periodDays={analytics.periodDays}
-            referenceEndDate={analytics.referenceEndDate}
-            countMode={countMode}
-            listScope={listScope}
-            selectedBucket={selectedBucket}
-            showDefectsOnly={showDefectsOnly}
+          {errorMsg && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 bg-[#151820] border border-[#D97706]/40 rounded-[9px] px-4 py-2.5 text-[12.5px] text-[#F4F4F5] shrink-0"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
+                <span className="truncate">{errorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handlePickFolder}
+                className="px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-[#0E1014] border border-[#1E212B] hover:border-[#06B6D4]/50 transition-colors shrink-0"
+              >
+                Обрати іншу папку
+              </button>
+            </div>
+          )}
+
+          <KpiRow
+            kpi={analytics.kpi}
+            period={period}
             isLoading={isLoading}
-            onScopeChange={handleScopeChange}
-            onClearBucket={() => setSelectedBucketKey(null)}
-            onSetShowDefectsOnly={setShowDefectsOnly}
-            onPickFolder={handlePickFolder}
-            onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
-            onCopySuccess={addToast}
+            showDefectsOnly={showDefectsOnly}
+            onToggleDefects={handleToggleDefects}
           />
-        </div>
-      </main>
+
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <ProductivityChart
+              buckets={analytics.buckets}
+              subtitleRange={analytics.kpi.subtitleRange}
+              period={period}
+              selectedBucketKey={selectedBucketKey}
+              focusedDayDate={focusedDayDate}
+              avgPerWorkingDay={analytics.kpi.avgPerWorkingDay}
+              hasMissingTimestamps={analytics.hasMissingTimestamps}
+              hasData={days.length > 0}
+              isLoading={isLoading}
+              onSelectBucket={handleSelectBucket}
+              onDrillDownDay={handleDrillDownDay}
+              onClearFocusedDay={handleClearFocusedDay}
+            />
+
+            <OrdersListPanel
+              allDays={resolvedDays}
+              periodDays={analytics.periodDays}
+              referenceEndDate={analytics.referenceEndDate}
+              countMode={countMode}
+              listScope={listScope}
+              selectedBucket={selectedBucket}
+              showDefectsOnly={showDefectsOnly}
+              timeFormat={settings.timeFormat}
+              isLoading={isLoading}
+              onScopeChange={handleScopeChange}
+              onClearBucket={() => setSelectedBucketKey(null)}
+              onSetShowDefectsOnly={setShowDefectsOnly}
+              onPickFolder={handlePickFolder}
+              onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
+              onCopySuccess={addToast}
+            />
+          </div>
+        </main>
+      )}
 
       <ToastContainer toasts={toasts} />
     </div>
