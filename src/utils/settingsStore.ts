@@ -17,6 +17,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     defectsHeaders: [...DEFAULT_PARSER_SECTION_RULES.defectsHeaders],
     ignoredHeaders: [...DEFAULT_PARSER_SECTION_RULES.ignoredHeaders],
   },
+  quickCaptureEnabled: true,
+  autoCreateDailyTemplate: true,
 };
 
 function sanitizeHeaderList(value: unknown, fallback: string[]): string[] {
@@ -78,6 +80,14 @@ export function loadAppSettings(): AppSettings {
           DEFAULT_PARSER_SECTION_RULES.ignoredHeaders
         ),
       },
+      quickCaptureEnabled:
+        typeof parsed.quickCaptureEnabled === 'boolean'
+          ? parsed.quickCaptureEnabled
+          : DEFAULT_APP_SETTINGS.quickCaptureEnabled,
+      autoCreateDailyTemplate:
+        typeof parsed.autoCreateDailyTemplate === 'boolean'
+          ? parsed.autoCreateDailyTemplate
+          : DEFAULT_APP_SETTINGS.autoCreateDailyTemplate,
     };
   } catch {
     return {

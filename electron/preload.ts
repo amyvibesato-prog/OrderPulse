@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AutomationConfig,
+  CaptureTarget,
   OrderPulseDesktopApi,
+  QuickCapturePayload,
   UpdaterState,
   WidgetPublicState,
 } from '../src/types/desktopBridge';
@@ -63,6 +66,21 @@ const electronAPI: OrderPulseDesktopApi = {
     ipcRenderer.on('updater:state', listener);
     return () => {
       ipcRenderer.removeListener('updater:state', listener);
+    };
+  },
+
+  updateAutomationConfig: (config: AutomationConfig) =>
+    ipcRenderer.invoke('automation:update-config', config),
+  ensureTodayTemplate: () => ipcRenderer.invoke('automation:ensure-today-template'),
+  appendCapturedEntry: (target: CaptureTarget, blockText: string) =>
+    ipcRenderer.invoke('automation:append-entry', target, blockText),
+  onQuickCaptureTriggered: (callback: (payload: QuickCapturePayload) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: QuickCapturePayload) => {
+      callback(payload);
+    };
+    ipcRenderer.on('automation:quick-capture', listener);
+    return () => {
+      ipcRenderer.removeListener('automation:quick-capture', listener);
     };
   },
 };

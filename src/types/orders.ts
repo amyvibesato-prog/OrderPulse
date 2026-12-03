@@ -64,6 +64,8 @@ export interface AppSettings {
   weekStartsOn: WeekStartsOn;
   timeFormat: TimeFormat;
   parserRules: ParserSectionRules;
+  quickCaptureEnabled: boolean;
+  autoCreateDailyTemplate: boolean;
 }
 
 export interface ChartBucket {

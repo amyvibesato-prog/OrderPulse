@@ -37,6 +37,34 @@ export interface UpdaterState {
   error?: string;
 }
 
+export type CaptureTarget = 'orders' | 'defects';
+
+export interface QuickCapturePayload {
+  target: CaptureTarget;
+  folderPath: string;
+  folderName: string;
+  modTime: string;
+}
+
+export interface AutomationConfig {
+  quickCaptureEnabled: boolean;
+  autoCreateDailyTemplate: boolean;
+}
+
+export interface AppendEntryResult {
+  ok: boolean;
+  fileName?: string;
+  createdFile?: boolean;
+  error?: string;
+}
+
+export interface EnsureTodayTemplateResult {
+  ok: boolean;
+  fileName?: string;
+  created?: boolean;
+  error?: string;
+}
+
 export interface OrderPulseDesktopApi {
   isDesktopApp: boolean;
 
@@ -63,4 +91,14 @@ export interface OrderPulseDesktopApi {
   downloadUpdate: () => Promise<UpdaterState>;
   installUpdate: () => void;
   onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => () => void;
+
+  updateAutomationConfig: (config: AutomationConfig) => Promise<void>;
+  ensureTodayTemplate: () => Promise<EnsureTodayTemplateResult>;
+  appendCapturedEntry: (
+    target: CaptureTarget,
+    blockText: string
+  ) => Promise<AppendEntryResult>;
+  onQuickCaptureTriggered: (
+    callback: (payload: QuickCapturePayload) => void
+  ) => () => void;
 }

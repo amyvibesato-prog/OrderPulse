@@ -19,6 +19,8 @@ const FALLBACK_SETTINGS: AppSettings = {
     defectsHeaders: ['Брак'],
     ignoredHeaders: ['Обід'],
   },
+  quickCaptureEnabled: true,
+  autoCreateDailyTemplate: true,
 };
 
 const UK_MONTHS_NOMINATIVE = [

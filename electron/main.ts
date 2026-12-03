@@ -1,9 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, screen, shell, Tray } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import type { UpdaterState } from '../src/types/desktopBridge';
+import type {
+  AutomationConfig,
+  CaptureTarget,
+  QuickCapturePayload,
+  UpdaterState,
+} from '../src/types/desktopBridge';
+import {
+  DAILY_NOTE_TEMPLATE,
+  insertBlockIntoDailyMarkdown,
+} from '../src/utils/dailyNoteWriter';
 
 interface WindowState {
   x?: number;
@@ -22,6 +32,8 @@ interface WidgetState {
 
 interface OrdersConfig {
   folderPath?: string;
+  quickCaptureEnabled?: boolean;
+  autoCreateDailyTemplate?: boolean;
 }
 
 const DEFAULT_ORDERS_FOLDER = 'G:\\Мій диск\\Obsidian\\Work\\Замовлення';
@@ -50,6 +62,162 @@ let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
 let activeFolderPath: string = DEFAULT_ORDERS_FOLDER;
 let activeWatcher: fsSync.FSWatcher | null = null;
 let watchDebounceTimer: NodeJS.Timeout | null = null;
+let dailyTemplateTimer: NodeJS.Timeout | null = null;
+let automationConfig: AutomationConfig = {
+  quickCaptureEnabled: true,
+  autoCreateDailyTemplate: true,
+};
+
+function getTodayIsoLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadOrdersConfigFile(): OrdersConfig {
+  try {
+    const raw = fsSync.readFileSync(getOrdersConfigPath(), 'utf-8');
+    return JSON.parse(raw) as OrdersConfig;
+  } catch {
+    return {};
+  }
+}
+
+function saveOrdersConfigFile(patch: Partial<OrdersConfig>): void {
+  try {
+    const current = loadOrdersConfigFile();
+    const next: OrdersConfig = { ...current, ...patch };
+    fsSync.writeFileSync(getOrdersConfigPath(), JSON.stringify(next, null, 2), 'utf-8');
+  } catch {
+    // ignore write failures
+  }
+}
+
+async function ensureTodayTemplateFile(folderPath: string): Promise<{
+  ok: boolean;
+  fileName?: string;
+  created?: boolean;
+  error?: string;
+}> {
+  if (!folderPath || !fsSync.existsSync(folderPath)) {
+    return { ok: false, error: 'Папка Obsidian «Замовлення» недоступна.' };
+  }
+  const fileName = `${getTodayIsoLocal()}.md`;
+  const fullPath = path.join(folderPath, fileName);
+  try {
+    if (fsSync.existsSync(fullPath)) {
+      return { ok: true, fileName, created: false };
+    }
+    await fs.writeFile(fullPath, DAILY_NOTE_TEMPLATE, { encoding: 'utf-8', flag: 'wx' });
+    broadcastOrdersChanged();
+    return { ok: true, fileName, created: true };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+      return { ok: true, fileName, created: false };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Не вдалося створити шаблон сьогоднішнього дня.',
+    };
+  }
+}
+
+const EXPLORER_SELECTED_FOLDER_PS = `
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class WinApi { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+$fg = [WinApi]::GetForegroundWindow().ToInt64()
+$shell = New-Object -ComObject Shell.Application
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+foreach ($w in $shell.Windows()) {
+  try {
+    if ($w.HWND -eq $fg) {
+      $items = $w.Document.SelectedItems()
+      if ($items.Count -eq 1) {
+        $p = $items.Item(0).Path
+        if ($p -and (Test-Path -LiteralPath $p -PathType Container)) {
+          Write-Output $p
+          break
+        }
+      }
+    }
+  } catch {}
+}
+`.trim();
+
+function getSelectedExplorerFolderPath(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const encoded = Buffer.from(EXPLORER_SELECTED_FOLDER_PS, 'utf16le').toString('base64');
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      { timeout: 3000, windowsHide: true },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        const cleaned = stdout.trim();
+        resolve(cleaned || null);
+      }
+    );
+  });
+}
+
+async function triggerQuickCapture(target: CaptureTarget): Promise<void> {
+  if (!automationConfig.quickCaptureEnabled) return;
+  const folderPath = await getSelectedExplorerFolderPath();
+  if (!folderPath) return;
+
+  let modTime: string;
+  try {
+    const stat = await fs.stat(folderPath);
+    const dt = stat.mtime;
+    modTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  } catch {
+    const now = new Date();
+    modTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  }
+
+  const folderName = path.basename(folderPath.replace(/[\\/]+$/, '')) || folderPath;
+  const payload: QuickCapturePayload = {
+    target,
+    folderPath,
+    folderName,
+    modTime,
+  };
+
+  createMainWindow();
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  const sendPayload = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('automation:quick-capture', payload);
+    }
+  };
+
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', sendPayload);
+  } else {
+    sendPayload();
+  }
+}
+
+function syncGlobalHotkeys(): void {
+  globalShortcut.unregisterAll();
+  if (!automationConfig.quickCaptureEnabled) return;
+
+  try {
+    globalShortcut.register('CommandOrControl+Alt+M', () => {
+      void triggerQuickCapture('orders');
+    });
+    globalShortcut.register('CommandOrControl+Alt+B', () => {
+      void triggerQuickCapture('defects');
+    });
+  } catch {
+    // Ignore hotkey registration conflicts
+  }
+}
 
 let updaterState: UpdaterState = {
   status: 'idle',
@@ -237,29 +405,8 @@ function saveWidgetState(): void {
   }
 }
 
-function loadSavedFolderPath(): string {
-  try {
-    const raw = fsSync.readFileSync(getOrdersConfigPath(), 'utf-8');
-    const parsed = JSON.parse(raw) as OrdersConfig;
-    if (typeof parsed.folderPath === 'string' && parsed.folderPath.trim()) {
-      return parsed.folderPath.trim();
-    }
-  } catch {
-    // No saved config yet
-  }
-  return DEFAULT_ORDERS_FOLDER;
-}
-
 function saveFolderPath(folderPath: string): void {
-  try {
-    fsSync.writeFileSync(
-      getOrdersConfigPath(),
-      JSON.stringify({ folderPath }, null, 2),
-      'utf-8'
-    );
-  } catch {
-    // Ignore write errors
-  }
+  saveOrdersConfigFile({ folderPath });
 }
 
 function broadcastOrdersChanged(): void {
@@ -731,6 +878,58 @@ function registerIpcHandlers(): void {
     stopWatcher();
     autoUpdater.quitAndInstall(false, true);
   });
+
+  ipcMain.handle('automation:update-config', async (_event, cfg: AutomationConfig) => {
+    automationConfig = {
+      quickCaptureEnabled: Boolean(cfg.quickCaptureEnabled),
+      autoCreateDailyTemplate: Boolean(cfg.autoCreateDailyTemplate),
+    };
+    saveOrdersConfigFile(automationConfig);
+    syncGlobalHotkeys();
+    if (automationConfig.autoCreateDailyTemplate) {
+      await ensureTodayTemplateFile(activeFolderPath);
+    }
+  });
+
+  ipcMain.handle('automation:ensure-today-template', async () => {
+    return ensureTodayTemplateFile(activeFolderPath);
+  });
+
+  ipcMain.handle(
+    'automation:append-entry',
+    async (_event, target: CaptureTarget, blockText: string) => {
+      const cleaned = typeof blockText === 'string' ? blockText.trim() : '';
+      if (!cleaned) {
+        return { ok: false, error: 'Порожній блок для вставки.' };
+      }
+
+      const ensured = await ensureTodayTemplateFile(activeFolderPath);
+      if (!ensured.ok || !ensured.fileName) {
+        return { ok: false, error: ensured.error || 'Папка Obsidian недоступна.' };
+      }
+
+      const fullPath = path.join(activeFolderPath, ensured.fileName);
+      try {
+        const existing = await fs.readFile(fullPath, 'utf-8');
+        const updated = insertBlockIntoDailyMarkdown(existing, target, cleaned);
+        await fs.writeFile(fullPath, updated, 'utf-8');
+        broadcastOrdersChanged();
+        return {
+          ok: true,
+          fileName: ensured.fileName,
+          createdFile: Boolean(ensured.created),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Не вдалося записати дані у файл Obsidian.',
+        };
+      }
+    }
+  );
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();
@@ -742,13 +941,37 @@ if (!singleInstanceLock) {
   });
 
   app.whenReady().then(() => {
-    activeFolderPath = loadSavedFolderPath();
+    const savedCfg = loadOrdersConfigFile();
+    activeFolderPath =
+      typeof savedCfg.folderPath === 'string' && savedCfg.folderPath.trim().length > 0
+        ? savedCfg.folderPath.trim()
+        : DEFAULT_ORDERS_FOLDER;
+    automationConfig = {
+      quickCaptureEnabled:
+        typeof savedCfg.quickCaptureEnabled === 'boolean'
+          ? savedCfg.quickCaptureEnabled
+          : true,
+      autoCreateDailyTemplate:
+        typeof savedCfg.autoCreateDailyTemplate === 'boolean'
+          ? savedCfg.autoCreateDailyTemplate
+          : true,
+    };
     widgetState = loadWidgetState();
 
     registerIpcHandlers();
     setupAutoUpdater();
     createTray();
     startWatcher(activeFolderPath);
+    syncGlobalHotkeys();
+
+    if (automationConfig.autoCreateDailyTemplate) {
+      void ensureTodayTemplateFile(activeFolderPath);
+    }
+    dailyTemplateTimer = setInterval(() => {
+      if (automationConfig.autoCreateDailyTemplate) {
+        void ensureTodayTemplateFile(activeFolderPath);
+      }
+    }, 15 * 60 * 1000);
 
     createMainWindow();
     if (widgetState.enabled) {
@@ -764,6 +987,14 @@ if (!singleInstanceLock) {
     app.on('activate', () => {
       createMainWindow();
     });
+  });
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    if (dailyTemplateTimer) {
+      clearInterval(dailyTemplateTimer);
+      dailyTemplateTimer = null;
+    }
   });
 
   app.on('before-quit', () => {

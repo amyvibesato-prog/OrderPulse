@@ -5,6 +5,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { KpiRow } from './components/KpiRow';
 import { OrdersListPanel } from './components/OrdersListPanel';
 import { ProductivityChart } from './components/ProductivityChart';
+import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { SettingsView } from './components/SettingsView';
 import { TitleBar } from './components/TitleBar';
 import { ToastContainer } from './components/ToastContainer';
@@ -13,7 +14,12 @@ import {
   type OrdersSourceAdapter,
 } from './storage/OrdersSourceAdapter';
 import { getDesktopApi, NativeFsAdapter } from './storage/NativeFsAdapter';
-import type { RawOrderFile, UpdaterState } from './types/desktopBridge';
+import type {
+  CaptureTarget,
+  QuickCapturePayload,
+  RawOrderFile,
+  UpdaterState,
+} from './types/desktopBridge';
 import type {
   AppSettings,
   CountMode,
@@ -79,6 +85,23 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [updaterState, setUpdaterState] = useState<UpdaterState | null>(null);
+  const [capturePayload, setCapturePayload] = useState<QuickCapturePayload | null>(null);
+  const [isCapturing, setIsCapturing] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    void desktopApi.updateAutomationConfig({
+      quickCaptureEnabled: settings.quickCaptureEnabled,
+      autoCreateDailyTemplate: settings.autoCreateDailyTemplate,
+    });
+  }, [desktopApi, settings.quickCaptureEnabled, settings.autoCreateDailyTemplate]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    return desktopApi.onQuickCaptureTriggered((payload) => {
+      setCapturePayload(payload);
+    });
+  }, [desktopApi]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -138,6 +161,45 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 2200);
   }, []);
+
+  const handleConfirmQuickCapture = useCallback(
+    async (target: CaptureTarget, blockText: string) => {
+      if (!desktopApi) return;
+      setIsCapturing(true);
+      try {
+        const res = await desktopApi.appendCapturedEntry(target, blockText);
+        if (res.ok) {
+          const sectionName = target === 'defects' ? 'Брак' : 'Замовлення';
+          addToast(`Додано в ${sectionName} (${res.fileName ?? 'сьогодні'})`);
+          setCapturePayload(null);
+        } else {
+          try {
+            await navigator.clipboard.writeText(blockText);
+            addToast(`${res.error || 'Помилка запису'} · скопійовано в буфер`);
+          } catch {
+            addToast(res.error || 'Не вдалося записати у файл Obsidian');
+          }
+        }
+      } finally {
+        setIsCapturing(false);
+      }
+    },
+    [addToast, desktopApi]
+  );
+
+  const handleEnsureTodayTemplate = useCallback(async () => {
+    if (!desktopApi) return;
+    const res = await desktopApi.ensureTodayTemplate();
+    if (!res.ok) {
+      addToast(res.error || 'Не вдалося створити шаблон');
+      return;
+    }
+    if (res.created) {
+      addToast(`Створено шаблон ${res.fileName}`);
+    } else {
+      addToast(`Файл ${res.fileName} вже існує`);
+    }
+  }, [addToast, desktopApi]);
 
   const loadFromAdapter = useCallback(async (adapter: OrdersSourceAdapter, isRefresh = false) => {
     setIsLoading(true);
@@ -397,6 +459,7 @@ export default function App() {
           onCheckUpdates={desktopApi ? handleCheckUpdates : undefined}
           onDownloadUpdate={desktopApi ? handleDownloadUpdate : undefined}
           onInstallUpdate={desktopApi ? handleInstallUpdate : undefined}
+          onEnsureTodayTemplate={desktopApi ? handleEnsureTodayTemplate : undefined}
         />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">
@@ -484,6 +547,13 @@ export default function App() {
           </div>
         </main>
       )}
+
+      <QuickCaptureModal
+        payload={capturePayload}
+        isSubmitting={isCapturing}
+        onConfirm={handleConfirmQuickCapture}
+        onClose={() => setCapturePayload(null)}
+      />
 
       <ToastContainer toasts={toasts} />
     </div>
