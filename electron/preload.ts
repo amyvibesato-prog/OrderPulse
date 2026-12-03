@@ -71,9 +71,17 @@ const electronAPI: OrderPulseDesktopApi = {
 
   updateAutomationConfig: (config: AutomationConfig) =>
     ipcRenderer.invoke('automation:update-config', config),
+  pickDailyTemplate: () => ipcRenderer.invoke('automation:pick-template'),
+  clearDailyTemplate: () => ipcRenderer.invoke('automation:clear-template'),
+  setContextMenuEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('automation:set-context-menu', enabled),
   ensureTodayTemplate: () => ipcRenderer.invoke('automation:ensure-today-template'),
   appendCapturedEntry: (target: CaptureTarget, blockText: string) =>
     ipcRenderer.invoke('automation:append-entry', target, blockText),
+  getPendingCapture: () => ipcRenderer.invoke('automation:get-pending-capture'),
+  closeCaptureWindow: () => {
+    ipcRenderer.send('automation:close-capture-window');
+  },
   onQuickCaptureTriggered: (callback: (payload: QuickCapturePayload) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: QuickCapturePayload) => {
       callback(payload);

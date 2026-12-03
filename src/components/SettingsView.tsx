@@ -5,7 +5,10 @@ import {
   Download,
   FileCode2,
   FilePlus2,
+  FileText,
+  Folder,
   Keyboard,
+  MousePointerClick,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -27,14 +30,19 @@ import {
 
 interface SettingsViewProps {
   settings: AppSettings;
+  sourceLabel: string;
   updaterState: UpdaterState | null;
   onChange: (next: AppSettings) => void;
   onBack: () => void;
+  onPickFolder: () => void;
   onNotify: (message: string) => void;
   onCheckUpdates?: () => void;
   onDownloadUpdate?: () => void;
   onInstallUpdate?: () => void;
   onEnsureTodayTemplate?: () => void;
+  onPickDailyTemplate?: () => void;
+  onClearDailyTemplate?: () => void;
+  onToggleContextMenu?: (enabled: boolean) => void;
 }
 
 interface RuleGroupEditorProps {
@@ -151,14 +159,19 @@ function normalizeForCompare(raw: string): string {
 
 export function SettingsView({
   settings,
+  sourceLabel,
   updaterState,
   onChange,
   onBack,
+  onPickFolder,
   onNotify,
   onCheckUpdates,
   onDownloadUpdate,
   onInstallUpdate,
   onEnsureTodayTemplate,
+  onPickDailyTemplate,
+  onClearDailyTemplate,
+  onToggleContextMenu,
 }: SettingsViewProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -264,7 +277,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.3.0
+                v1.4.0
               </span>
             </div>
           </div>
@@ -286,8 +299,32 @@ export function SettingsView({
               Загальні налаштування
             </h2>
             <p className="mt-0.5 text-[12px] text-[#8E95A5]">
-              Формат періодів аналітики та відображення часу. Зберігаються автоматично.
+              Папка даних, формат періодів аналітики та відображення часу. Зберігаються автоматично.
             </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 bg-[#090A0D] border border-[#181B23] rounded-[8px] px-4 py-3 flex-wrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Folder className="w-4 h-4 text-[#D97706] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-medium text-[#F4F4F5]">
+                  Папка з нотатками замовлень
+                </div>
+                <div className="text-[11.5px] font-mono text-[#8E95A5] truncate">
+                  {sourceLabel}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onPickFolder}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-[12px] font-medium bg-[rgba(6,182,212,0.14)] border border-[rgba(6,182,212,0.35)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)] transition-colors shrink-0"
+            >
+              <Folder className="w-3.5 h-3.5 text-[#06B6D4]" />
+              <span>
+                {sourceLabel === 'Папку не обрано' ? 'Обрати папку' : 'Змінити папку'}
+              </span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -477,66 +514,152 @@ export function SettingsView({
               </div>
             </div>
 
-            {/* Toggle 2: Auto-create daily template */}
+            {/* Toggle 2: Windows Explorer Right-Click Context Menu (ПКМ) */}
             <div className="flex items-center justify-between gap-4 bg-[#090A0D] border border-[#181B23] rounded-[8px] px-4 py-3 flex-wrap">
               <div className="min-w-0 space-y-1">
-                <div className="text-[13px] font-medium text-[#F4F4F5]">
-                  Автостворення шаблону за сьогодні
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]">
+                  <MousePointerClick className="w-3.5 h-3.5 text-[#06B6D4] shrink-0" />
+                  <span>Контекстне меню ПКМ на папці у Провіднику</span>
                 </div>
                 <p className="text-[11.5px] text-[#8E95A5] leading-snug">
-                  Якщо файлу за поточну дату ще немає, OrderPulse створить його з шаблоном (
-                  <code className="text-[#D4D4D8]">#### Замовлення</code>,{' '}
-                  <code className="text-[#D4D4D8]">#### Брак</code>,{' '}
-                  <code className="text-[#D4D4D8]">##### Обід</code>).
+                  Додає пункти <span className="text-[#D4D4D8]">«OrderPulse: Додати в Замовлення»</span> та{' '}
+                  <span className="text-[#D4D4D8]">«OrderPulse: Додати в Брак»</span> у меню правої кнопки миші (без прав адміністратора).
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                {onEnsureTodayTemplate && (
-                  <button
-                    type="button"
-                    onClick={onEnsureTodayTemplate}
-                    title="Перевірити та створити сьогоднішній файл зараз"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#262B38] text-[#D4D4D8] hover:text-[#F4F4F5] hover:border-[#06B6D4]/50 transition-colors"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5 text-[#06B6D4]" />
-                    <span>Створити зараз</span>
-                  </button>
-                )}
-
-                <div
-                  role="group"
-                  aria-label="Автостворення шаблону за сьогодні"
-                  className="inline-flex items-center bg-[#0E1014] border border-[#1E212B] rounded-[8px] p-0.5"
+              <div
+                role="group"
+                aria-label="Контекстне меню ПКМ на папці"
+                className="inline-flex items-center bg-[#0E1014] border border-[#1E212B] rounded-[8px] p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  disabled={!onToggleContextMenu}
+                  onClick={() => onToggleContextMenu?.(true)}
+                  aria-pressed={settings.contextMenuEnabled}
+                  className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors disabled:opacity-40 ${
+                    settings.contextMenuEnabled
+                      ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({ ...settings, autoCreateDailyTemplate: true })
-                    }
-                    aria-pressed={settings.autoCreateDailyTemplate}
-                    className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
-                      settings.autoCreateDailyTemplate
-                        ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
-                        : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
-                    }`}
+                  Увімкнено
+                </button>
+                <button
+                  type="button"
+                  disabled={!onToggleContextMenu}
+                  onClick={() => onToggleContextMenu?.(false)}
+                  aria-pressed={!settings.contextMenuEnabled}
+                  className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors disabled:opacity-40 ${
+                    !settings.contextMenuEnabled
+                      ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Вимкнено
+                </button>
+              </div>
+            </div>
+
+            {/* Toggle 3: Auto-create daily template + Template file picker */}
+            <div className="bg-[#090A0D] border border-[#181B23] rounded-[8px] px-4 py-3 space-y-3">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-[13px] font-medium text-[#F4F4F5]">
+                    Автостворення шаблону за сьогодні
+                  </div>
+                  <p className="text-[11.5px] text-[#8E95A5] leading-snug">
+                    Якщо файлу за поточну дату ще немає, OrderPulse створить його за обраним шаблоном.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {onEnsureTodayTemplate && (
+                    <button
+                      type="button"
+                      onClick={onEnsureTodayTemplate}
+                      title="Перевірити та створити сьогоднішній файл зараз"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[7px] text-[12px] font-medium bg-[#151820] border border-[#262B38] text-[#D4D4D8] hover:text-[#F4F4F5] hover:border-[#06B6D4]/50 transition-colors"
+                    >
+                      <FilePlus2 className="w-3.5 h-3.5 text-[#06B6D4]" />
+                      <span>Створити зараз</span>
+                    </button>
+                  )}
+
+                  <div
+                    role="group"
+                    aria-label="Автостворення шаблону за сьогодні"
+                    className="inline-flex items-center bg-[#0E1014] border border-[#1E212B] rounded-[8px] p-0.5"
                   >
-                    Увімкнено
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({ ...settings, autoCreateDailyTemplate: false })
-                    }
-                    aria-pressed={!settings.autoCreateDailyTemplate}
-                    className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
-                      !settings.autoCreateDailyTemplate
-                        ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
-                        : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
-                    }`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({ ...settings, autoCreateDailyTemplate: true })
+                      }
+                      aria-pressed={settings.autoCreateDailyTemplate}
+                      className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
+                        settings.autoCreateDailyTemplate
+                          ? 'bg-[rgba(6,182,212,0.14)] text-[#F4F4F5] border border-[rgba(6,182,212,0.35)]'
+                          : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                      }`}
+                    >
+                      Увімкнено
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({ ...settings, autoCreateDailyTemplate: false })
+                      }
+                      aria-pressed={!settings.autoCreateDailyTemplate}
+                      className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
+                        !settings.autoCreateDailyTemplate
+                          ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                          : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                      }`}
+                    >
+                      Вимкнено
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#181B23] flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-3.5 h-3.5 text-[#8E95A5] shrink-0" />
+                  <span className="text-[12px] text-[#8E95A5] shrink-0">
+                    Файл шаблону:
+                  </span>
+                  <span
+                    title={settings.dailyTemplatePath || 'Вбудований стандартний шаблон'}
+                    className="text-[12px] font-mono text-[#F4F4F5] truncate max-w-[340px]"
                   >
-                    Вимкнено
-                  </button>
+                    {settings.dailyTemplatePath
+                      ? settings.dailyTemplatePath.split(/[\\/]/).pop()
+                      : 'Стандартний вбудований'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onPickDailyTemplate && (
+                    <button
+                      type="button"
+                      onClick={onPickDailyTemplate}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-medium bg-[#151820] border border-[#262B38] text-[#F4F4F5] hover:border-[#06B6D4]/50 transition-colors"
+                    >
+                      <span>Обрати .md шаблон</span>
+                    </button>
+                  )}
+                  {settings.dailyTemplatePath && onClearDailyTemplate && (
+                    <button
+                      type="button"
+                      onClick={onClearDailyTemplate}
+                      title="Повернути стандартний вбудований шаблон"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[11.5px] font-medium text-[#8E95A5] border border-[#1E212B] bg-[#0E1014] hover:text-[#F4F4F5] transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Скинути</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -622,7 +745,7 @@ export function SettingsView({
                   Оновлення програми
                 </h2>
                 <span className="px-1.5 py-0.5 rounded bg-[#090A0D] border border-[#1E212B] text-[11px] font-mono-tabular text-[#8E95A5]">
-                  v{updaterState?.currentVersion ?? '1.3.0'}
+                  v{updaterState?.currentVersion ?? '1.4.0'}
                 </span>
               </div>
               <p className="mt-1 text-[12px] text-[#8E95A5]">

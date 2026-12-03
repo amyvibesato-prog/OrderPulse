@@ -6,6 +6,7 @@ import { buildCapturedOrderBlocks } from '../utils/dailyNoteWriter';
 interface QuickCaptureModalProps {
   payload: QuickCapturePayload | null;
   isSubmitting: boolean;
+  standalone?: boolean;
   onConfirm: (target: CaptureTarget, blockText: string) => void;
   onClose: () => void;
 }
@@ -15,6 +16,7 @@ type InputMode = 'manual' | 'count';
 export function QuickCaptureModal({
   payload,
   isSubmitting,
+  standalone = false,
   onConfirm,
   onClose,
 }: QuickCaptureModalProps) {
@@ -22,7 +24,6 @@ export function QuickCaptureModal({
   const [mode, setMode] = useState<InputMode>('manual');
   const [manualValue, setManualValue] = useState('1');
   const [countValue, setCountValue] = useState('');
-  const [inPrintFolderConfirmed, setInPrintFolderConfirmed] = useState(false);
 
   const manualInputRef = useRef<HTMLInputElement | null>(null);
   const countInputRef = useRef<HTMLInputElement | null>(null);
@@ -33,7 +34,6 @@ export function QuickCaptureModal({
     setMode('manual');
     setManualValue('1');
     setCountValue('');
-    setInPrintFolderConfirmed(false);
     const t = window.setTimeout(() => {
       manualInputRef.current?.focus();
       manualInputRef.current?.select();
@@ -74,50 +74,51 @@ export function QuickCaptureModal({
 
   if (!payload) return null;
 
-  const canSubmit = previewText.length > 0 && inPrintFolderConfirmed && !isSubmitting;
+  const canSubmit = previewText.length > 0 && !isSubmitting;
 
   const handleSubmit = () => {
     if (!canSubmit) return;
     onConfirm(target, previewText);
   };
 
-  return (
+  const card = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quick-capture-title"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={(e) => e.stopPropagation()}
+      className={
+        standalone
+          ? 'h-screen w-screen bg-[#0E1014] border border-[#1E212B] flex flex-col overflow-hidden'
+          : 'w-full max-w-[520px] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
+      }
     >
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[520px] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden"
+        className={`flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23] shrink-0 ${
+          standalone ? 'app-region-drag select-none' : ''
+        }`}
       >
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23]">
-          <div className="flex items-center gap-2 min-w-0">
-            <FolderPlus
-              className={`w-4 h-4 shrink-0 ${
-                target === 'defects' ? 'text-[#F59E0B]' : 'text-[#06B6D4]'
-              }`}
-            />
-            <h2
-              id="quick-capture-title"
-              className="text-[14px] font-semibold text-[#F4F4F5] truncate"
-            >
-              Додати в Obsidian ({target === 'defects' ? 'Брак' : 'Замовлення'})
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Закрити"
-            className="p-1 rounded-md text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+        <div className="flex items-center gap-2 min-w-0">
+          <FolderPlus
+            className={`w-4 h-4 shrink-0 ${
+              target === 'defects' ? 'text-[#F59E0B]' : 'text-[#06B6D4]'
+            }`}
+          />
+          <h2
+            id="quick-capture-title"
+            className="text-[14px] font-semibold text-[#F4F4F5] truncate"
           >
-            <X className="w-4 h-4" />
-          </button>
+            Додати в Obsidian ({target === 'defects' ? 'Брак' : 'Замовлення'})
+          </h2>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Закрити"
+          className="app-region-no-drag p-1 rounded-md text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-        <div className="p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
           {/* Folder info */}
           <div className="bg-[#090A0D] border border-[#181B23] rounded-[8px] px-3 py-2.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
@@ -257,19 +258,6 @@ export function QuickCaptureModal({
               </pre>
             </div>
           )}
-
-          {/* Print folder confirmation */}
-          <label className="flex items-center gap-2.5 px-3 py-2 rounded-[7px] bg-[#090A0D] border border-[#1E212B] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={inPrintFolderConfirmed}
-              onChange={(e) => setInPrintFolderConfirmed(e.target.checked)}
-              className="accent-[#06B6D4] w-4 h-4"
-            />
-            <span className="text-[12.5px] font-medium text-[#F4F4F5]">
-              Контрольний постріл: файл у папці друку
-            </span>
-          </label>
         </div>
 
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D]">
@@ -301,6 +289,21 @@ export function QuickCaptureModal({
           </button>
         </div>
       </div>
+  );
+
+  if (standalone) {
+    return card;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="quick-capture-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      {card}
     </div>
   );
 }

@@ -21,6 +21,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   },
   quickCaptureEnabled: true,
   autoCreateDailyTemplate: true,
+  dailyTemplatePath: '',
+  contextMenuEnabled: false,
 };
 
 const UK_MONTHS_NOMINATIVE = [

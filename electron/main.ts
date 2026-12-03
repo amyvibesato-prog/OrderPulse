@@ -34,9 +34,10 @@ interface OrdersConfig {
   folderPath?: string;
   quickCaptureEnabled?: boolean;
   autoCreateDailyTemplate?: boolean;
+  dailyTemplatePath?: string;
+  contextMenuEnabled?: boolean;
 }
 
-const DEFAULT_ORDERS_FOLDER = 'G:\\Мій диск\\Obsidian\\Work\\Замовлення';
 const ORDER_FILE_REGEX = /^\d{4}-\d{2}-\d{2}\.md$/;
 
 const DEFAULT_WINDOW_STATE: WindowState = {
@@ -55,17 +56,21 @@ const DEFAULT_WIDGET_STATE: WidgetState = {
 
 let mainWindow: BrowserWindow | null = null;
 let widgetWindow: BrowserWindow | null = null;
+let captureWindow: BrowserWindow | null = null;
+let pendingCapturePayload: QuickCapturePayload | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
 
-let activeFolderPath: string = DEFAULT_ORDERS_FOLDER;
+let activeFolderPath = '';
 let activeWatcher: fsSync.FSWatcher | null = null;
 let watchDebounceTimer: NodeJS.Timeout | null = null;
 let dailyTemplateTimer: NodeJS.Timeout | null = null;
 let automationConfig: AutomationConfig = {
   quickCaptureEnabled: true,
   autoCreateDailyTemplate: true,
+  dailyTemplatePath: '',
+  contextMenuEnabled: false,
 };
 
 function getTodayIsoLocal(): string {
@@ -95,6 +100,21 @@ function saveOrdersConfigFile(patch: Partial<OrdersConfig>): void {
   }
 }
 
+async function getDailyTemplateContent(): Promise<string> {
+  const customPath = automationConfig.dailyTemplatePath?.trim();
+  if (customPath && fsSync.existsSync(customPath)) {
+    try {
+      const content = await fs.readFile(customPath, 'utf-8');
+      if (content.length > 0) {
+        return content;
+      }
+    } catch {
+      // Fallback to built-in template
+    }
+  }
+  return DAILY_NOTE_TEMPLATE;
+}
+
 async function ensureTodayTemplateFile(folderPath: string): Promise<{
   ok: boolean;
   fileName?: string;
@@ -102,7 +122,7 @@ async function ensureTodayTemplateFile(folderPath: string): Promise<{
   error?: string;
 }> {
   if (!folderPath || !fsSync.existsSync(folderPath)) {
-    return { ok: false, error: 'Папка Obsidian «Замовлення» недоступна.' };
+    return { ok: false, error: 'Папка з нотатками замовлень недоступна.' };
   }
   const fileName = `${getTodayIsoLocal()}.md`;
   const fullPath = path.join(folderPath, fileName);
@@ -110,7 +130,8 @@ async function ensureTodayTemplateFile(folderPath: string): Promise<{
     if (fsSync.existsSync(fullPath)) {
       return { ok: true, fileName, created: false };
     }
-    await fs.writeFile(fullPath, DAILY_NOTE_TEMPLATE, { encoding: 'utf-8', flag: 'wx' });
+    const templateContent = await getDailyTemplateContent();
+    await fs.writeFile(fullPath, templateContent, { encoding: 'utf-8', flag: 'wx' });
     broadcastOrdersChanged();
     return { ok: true, fileName, created: true };
   } catch (err) {
@@ -164,14 +185,108 @@ function getSelectedExplorerFolderPath(): Promise<string | null> {
   });
 }
 
-async function triggerQuickCapture(target: CaptureTarget): Promise<void> {
-  if (!automationConfig.quickCaptureEnabled) return;
-  const folderPath = await getSelectedExplorerFolderPath();
-  if (!folderPath) return;
+const CAPTURE_WIDTH = 440;
+const CAPTURE_HEIGHT = 430;
+
+function computeCaptureWindowPosition(): { x: number; y: number } {
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const area = display.workArea;
+
+  let x = cursor.x + 14;
+  let y = cursor.y + 14;
+
+  if (x + CAPTURE_WIDTH > area.x + area.width - 8) {
+    x = cursor.x - CAPTURE_WIDTH - 14;
+  }
+  if (y + CAPTURE_HEIGHT > area.y + area.height - 8) {
+    y = cursor.y - CAPTURE_HEIGHT - 14;
+  }
+
+  x = Math.max(area.x + 8, Math.min(area.x + area.width - CAPTURE_WIDTH - 8, x));
+  y = Math.max(area.y + 8, Math.min(area.y + area.height - CAPTURE_HEIGHT - 8, y));
+
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+function showFloatingCaptureWindow(payload: QuickCapturePayload): void {
+  pendingCapturePayload = payload;
+  const pos = computeCaptureWindowPosition();
+
+  if (captureWindow && !captureWindow.isDestroyed()) {
+    captureWindow.setBounds({
+      x: pos.x,
+      y: pos.y,
+      width: CAPTURE_WIDTH,
+      height: CAPTURE_HEIGHT,
+    });
+    if (!captureWindow.isVisible()) {
+      captureWindow.show();
+    }
+    captureWindow.focus();
+    captureWindow.webContents.send('automation:quick-capture', payload);
+    return;
+  }
+
+  captureWindow = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width: CAPTURE_WIDTH,
+    height: CAPTURE_HEIGHT,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#0E1014',
+    icon: getIconPath(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  captureWindow.setAlwaysOnTop(true, 'floating');
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    const sep = devUrl.includes('?') ? '&' : '?';
+    void captureWindow.loadURL(`${devUrl}${sep}capture=1`);
+  } else {
+    void captureWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), {
+      query: { capture: '1' },
+    });
+  }
+
+  captureWindow.once('ready-to-show', () => {
+    if (!captureWindow || captureWindow.isDestroyed()) return;
+    captureWindow.show();
+    captureWindow.focus();
+    if (pendingCapturePayload) {
+      captureWindow.webContents.send('automation:quick-capture', pendingCapturePayload);
+    }
+  });
+
+  captureWindow.on('closed', () => {
+    captureWindow = null;
+    pendingCapturePayload = null;
+  });
+}
+
+async function openQuickCaptureForFolder(
+  target: CaptureTarget,
+  folderPath: string
+): Promise<void> {
+  const cleanedPath = folderPath.trim().replace(/^"|"$/g, '');
+  if (!cleanedPath || !fsSync.existsSync(cleanedPath)) return;
 
   let modTime: string;
   try {
-    const stat = await fs.stat(folderPath);
+    const stat = await fs.stat(cleanedPath);
     const dt = stat.mtime;
     modTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   } catch {
@@ -179,27 +294,154 @@ async function triggerQuickCapture(target: CaptureTarget): Promise<void> {
     modTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   }
 
-  const folderName = path.basename(folderPath.replace(/[\\/]+$/, '')) || folderPath;
+  const folderName = path.basename(cleanedPath.replace(/[\\/]+$/, '')) || cleanedPath;
   const payload: QuickCapturePayload = {
     target,
-    folderPath,
+    folderPath: cleanedPath,
     folderName,
     modTime,
   };
 
-  createMainWindow();
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  showFloatingCaptureWindow(payload);
+}
 
-  const sendPayload = () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('automation:quick-capture', payload);
+async function triggerQuickCapture(target: CaptureTarget): Promise<void> {
+  if (!automationConfig.quickCaptureEnabled) return;
+  const folderPath = await getSelectedExplorerFolderPath();
+  if (!folderPath) return;
+  await openQuickCaptureForFolder(target, folderPath);
+}
+
+function parseCaptureArgsFromArgv(
+  argv: string[]
+): { target: CaptureTarget; folderPath: string } | null {
+  for (let i = 0; i < argv.length - 1; i += 1) {
+    if (argv[i] === '--capture-orders' && argv[i + 1]) {
+      return { target: 'orders', folderPath: argv[i + 1] };
     }
-  };
+    if (argv[i] === '--capture-defects' && argv[i + 1]) {
+      return { target: 'defects', folderPath: argv[i + 1] };
+    }
+  }
+  return null;
+}
 
-  if (mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', sendPayload);
-  } else {
-    sendPayload();
+function runRegCommand(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile('reg.exe', args, { windowsHide: true }, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+}
+
+async function applyExplorerContextMenu(enabled: boolean): Promise<{
+  ok: boolean;
+  enabled: boolean;
+  error?: string;
+}> {
+  const orderKey = 'HKCU\\Software\\Classes\\Directory\\shell\\OrderPulseAddOrder';
+  const defectKey = 'HKCU\\Software\\Classes\\Directory\\shell\\OrderPulseAddDefect';
+
+  if (!enabled) {
+    try {
+      await runRegCommand(['delete', orderKey, '/f']).catch(() => {});
+      await runRegCommand(['delete', defectKey, '/f']).catch(() => {});
+      automationConfig.contextMenuEnabled = false;
+      saveOrdersConfigFile({ contextMenuEnabled: false });
+      return { ok: true, enabled: false };
+    } catch (err) {
+      return {
+        ok: false,
+        enabled: Boolean(automationConfig.contextMenuEnabled),
+        error: err instanceof Error ? err.message : 'Не вдалося видалити пункти з меню ПКМ.',
+      };
+    }
+  }
+
+  if (!app.isPackaged) {
+    return {
+      ok: false,
+      enabled: false,
+      error: 'Меню ПКМ доступне лише у встановленій Windows-версії (.exe).',
+    };
+  }
+
+  const exePath = process.execPath;
+  try {
+    await runRegCommand([
+      'add',
+      orderKey,
+      '/ve',
+      '/t',
+      'REG_SZ',
+      '/d',
+      'OrderPulse: Додати в Замовлення',
+      '/f',
+    ]);
+    await runRegCommand([
+      'add',
+      orderKey,
+      '/v',
+      'Icon',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `"${exePath}",0`,
+      '/f',
+    ]);
+    await runRegCommand([
+      'add',
+      `${orderKey}\\command`,
+      '/ve',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `"${exePath}" --capture-orders "%1"`,
+      '/f',
+    ]);
+
+    await runRegCommand([
+      'add',
+      defectKey,
+      '/ve',
+      '/t',
+      'REG_SZ',
+      '/d',
+      'OrderPulse: Додати в Брак',
+      '/f',
+    ]);
+    await runRegCommand([
+      'add',
+      defectKey,
+      '/v',
+      'Icon',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `"${exePath}",0`,
+      '/f',
+    ]);
+    await runRegCommand([
+      'add',
+      `${defectKey}\\command`,
+      '/ve',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `"${exePath}" --capture-defects "%1"`,
+      '/f',
+    ]);
+
+    automationConfig.contextMenuEnabled = true;
+    saveOrdersConfigFile({ contextMenuEnabled: true });
+    return { ok: true, enabled: true };
+  } catch (err) {
+    return {
+      ok: false,
+      enabled: false,
+      error: err instanceof Error ? err.message : 'Не вдалося додати пункти в меню ПКМ.',
+    };
   }
 }
 
@@ -727,17 +969,21 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('orders:get-config', () => {
+    const hasPath = activeFolderPath.length > 0;
     return {
       folderPath: activeFolderPath,
-      folderName: path.basename(activeFolderPath) || activeFolderPath,
-      exists: fsSync.existsSync(activeFolderPath),
+      folderName: hasPath ? path.basename(activeFolderPath) || activeFolderPath : 'Папку не обрано',
+      exists: hasPath && fsSync.existsSync(activeFolderPath),
     };
   });
 
   ipcMain.handle('orders:pick-folder', async () => {
     const opts: Electron.OpenDialogOptions = {
-      title: 'Обрати папку Obsidian «Замовлення»',
-      defaultPath: fsSync.existsSync(activeFolderPath) ? activeFolderPath : undefined,
+      title: 'Обрати папку з нотатками замовлень',
+      defaultPath:
+        activeFolderPath && fsSync.existsSync(activeFolderPath)
+          ? activeFolderPath
+          : undefined,
       properties: ['openDirectory'],
     };
     const res = mainWindow
@@ -750,6 +996,9 @@ function registerIpcHandlers(): void {
     activeFolderPath = picked;
     saveFolderPath(picked);
     startWatcher(picked);
+    if (automationConfig.autoCreateDailyTemplate) {
+      await ensureTodayTemplateFile(picked);
+    }
     broadcastOrdersChanged();
 
     return {
@@ -881,13 +1130,67 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('automation:update-config', async (_event, cfg: AutomationConfig) => {
     automationConfig = {
+      ...automationConfig,
       quickCaptureEnabled: Boolean(cfg.quickCaptureEnabled),
       autoCreateDailyTemplate: Boolean(cfg.autoCreateDailyTemplate),
+      dailyTemplatePath:
+        typeof cfg.dailyTemplatePath === 'string'
+          ? cfg.dailyTemplatePath.trim()
+          : automationConfig.dailyTemplatePath,
     };
     saveOrdersConfigFile(automationConfig);
     syncGlobalHotkeys();
     if (automationConfig.autoCreateDailyTemplate) {
       await ensureTodayTemplateFile(activeFolderPath);
+    }
+  });
+
+  ipcMain.handle('automation:pick-template', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Обрати .md шаблон щоденної нотатки',
+      defaultPath:
+        automationConfig.dailyTemplatePath && fsSync.existsSync(automationConfig.dailyTemplatePath)
+          ? path.dirname(automationConfig.dailyTemplatePath)
+          : activeFolderPath && fsSync.existsSync(activeFolderPath)
+            ? activeFolderPath
+            : undefined,
+      properties: ['openFile'],
+      filters: [
+        { name: 'Markdown шаблон', extensions: ['md'] },
+        { name: 'Усі файли', extensions: ['*'] },
+      ],
+    };
+    const res = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts);
+    if (res.canceled || res.filePaths.length === 0) return null;
+
+    const filePath = res.filePaths[0];
+    automationConfig.dailyTemplatePath = filePath;
+    saveOrdersConfigFile({ dailyTemplatePath: filePath });
+    return {
+      filePath,
+      fileName: path.basename(filePath) || filePath,
+    };
+  });
+
+  ipcMain.handle('automation:clear-template', () => {
+    automationConfig.dailyTemplatePath = '';
+    saveOrdersConfigFile({ dailyTemplatePath: '' });
+  });
+
+  ipcMain.handle('automation:set-context-menu', async (_event, enabled: boolean) => {
+    return applyExplorerContextMenu(Boolean(enabled));
+  });
+
+  ipcMain.handle('automation:get-pending-capture', () => {
+    return pendingCapturePayload;
+  });
+
+  ipcMain.on('automation:close-capture-window', () => {
+    pendingCapturePayload = null;
+    if (captureWindow && !captureWindow.isDestroyed()) {
+      captureWindow.close();
     }
   });
 
@@ -936,7 +1239,12 @@ const singleInstanceLock = app.requestSingleInstanceLock();
 if (!singleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine) => {
+    const captureArgs = parseCaptureArgsFromArgv(commandLine);
+    if (captureArgs) {
+      void openQuickCaptureForFolder(captureArgs.target, captureArgs.folderPath);
+      return;
+    }
     createMainWindow();
   });
 
@@ -945,7 +1253,7 @@ if (!singleInstanceLock) {
     activeFolderPath =
       typeof savedCfg.folderPath === 'string' && savedCfg.folderPath.trim().length > 0
         ? savedCfg.folderPath.trim()
-        : DEFAULT_ORDERS_FOLDER;
+        : '';
     automationConfig = {
       quickCaptureEnabled:
         typeof savedCfg.quickCaptureEnabled === 'boolean'
@@ -955,6 +1263,14 @@ if (!singleInstanceLock) {
         typeof savedCfg.autoCreateDailyTemplate === 'boolean'
           ? savedCfg.autoCreateDailyTemplate
           : true,
+      dailyTemplatePath:
+        typeof savedCfg.dailyTemplatePath === 'string'
+          ? savedCfg.dailyTemplatePath.trim()
+          : '',
+      contextMenuEnabled:
+        typeof savedCfg.contextMenuEnabled === 'boolean'
+          ? savedCfg.contextMenuEnabled
+          : false,
     };
     widgetState = loadWidgetState();
 
@@ -973,7 +1289,12 @@ if (!singleInstanceLock) {
       }
     }, 15 * 60 * 1000);
 
-    createMainWindow();
+    const startupCapture = parseCaptureArgsFromArgv(process.argv);
+    if (startupCapture) {
+      void openQuickCaptureForFolder(startupCapture.target, startupCapture.folderPath);
+    } else {
+      createMainWindow();
+    }
     if (widgetState.enabled) {
       createWidgetWindow();
     }

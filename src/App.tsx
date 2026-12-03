@@ -53,10 +53,16 @@ function detectWidgetMode(): boolean {
   return params.get('widget') === '1' || window.location.hash === '#widget';
 }
 
+function detectCaptureMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('capture') === '1' || window.location.hash === '#capture';
+}
+
 export default function App() {
   const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() =>
     detectWidgetMode()
   );
+  const [isCaptureMode] = useState<boolean>(() => detectCaptureMode());
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
   const nativeAdapterRef = useRef<NativeFsAdapter>(new NativeFsAdapter());
   const desktopApi = getDesktopApi();
@@ -93,15 +99,26 @@ export default function App() {
     void desktopApi.updateAutomationConfig({
       quickCaptureEnabled: settings.quickCaptureEnabled,
       autoCreateDailyTemplate: settings.autoCreateDailyTemplate,
+      dailyTemplatePath: settings.dailyTemplatePath,
     });
-  }, [desktopApi, settings.quickCaptureEnabled, settings.autoCreateDailyTemplate]);
+  }, [
+    desktopApi,
+    settings.quickCaptureEnabled,
+    settings.autoCreateDailyTemplate,
+    settings.dailyTemplatePath,
+  ]);
 
   useEffect(() => {
     if (!desktopApi) return;
+    if (isCaptureMode) {
+      void desktopApi.getPendingCapture().then((pending) => {
+        if (pending) setCapturePayload(pending);
+      });
+    }
     return desktopApi.onQuickCaptureTriggered((payload) => {
       setCapturePayload(payload);
     });
-  }, [desktopApi]);
+  }, [desktopApi, isCaptureMode]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -169,6 +186,10 @@ export default function App() {
       try {
         const res = await desktopApi.appendCapturedEntry(target, blockText);
         if (res.ok) {
+          if (isCaptureMode) {
+            desktopApi.closeCaptureWindow();
+            return;
+          }
           const sectionName = target === 'defects' ? 'Брак' : 'Замовлення';
           addToast(`Додано в ${sectionName} (${res.fileName ?? 'сьогодні'})`);
           setCapturePayload(null);
@@ -184,7 +205,7 @@ export default function App() {
         setIsCapturing(false);
       }
     },
-    [addToast, desktopApi]
+    [addToast, desktopApi, isCaptureMode]
   );
 
   const handleEnsureTodayTemplate = useCallback(async () => {
@@ -200,6 +221,51 @@ export default function App() {
       addToast(`Файл ${res.fileName} вже існує`);
     }
   }, [addToast, desktopApi]);
+
+  const handlePickDailyTemplate = useCallback(async () => {
+    if (!desktopApi) return;
+    const picked = await desktopApi.pickDailyTemplate();
+    if (!picked) return;
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, dailyTemplatePath: picked.filePath };
+      saveAppSettings(next);
+      return next;
+    });
+    addToast(`Обрано шаблон: ${picked.fileName}`);
+  }, [addToast, desktopApi]);
+
+  const handleClearDailyTemplate = useCallback(async () => {
+    if (!desktopApi) return;
+    await desktopApi.clearDailyTemplate();
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, dailyTemplatePath: '' };
+      saveAppSettings(next);
+      return next;
+    });
+    addToast('Повернуто стандартний шаблон');
+  }, [addToast, desktopApi]);
+
+  const handleToggleContextMenu = useCallback(
+    async (enabled: boolean) => {
+      if (!desktopApi) return;
+      const res = await desktopApi.setContextMenuEnabled(enabled);
+      if (!res.ok) {
+        addToast(res.error || 'Не вдалося оновити контекстне меню');
+        return;
+      }
+      setSettings((prev) => {
+        const next: AppSettings = { ...prev, contextMenuEnabled: res.enabled };
+        saveAppSettings(next);
+        return next;
+      });
+      addToast(
+        res.enabled
+          ? 'Додано пункти OrderPulse у меню ПКМ на папці'
+          : 'Прибрано пункти OrderPulse із меню ПКМ'
+      );
+    },
+    [addToast, desktopApi]
+  );
 
   const loadFromAdapter = useCallback(async (adapter: OrdersSourceAdapter, isRefresh = false) => {
     setIsLoading(true);
@@ -429,6 +495,21 @@ export default function App() {
     setIsWidgetMode(false);
   }, []);
 
+  if (isCaptureMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <QuickCaptureModal
+          standalone
+          payload={capturePayload}
+          isSubmitting={isCapturing}
+          onConfirm={handleConfirmQuickCapture}
+          onClose={() => desktopApi?.closeCaptureWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
   if (isWidgetMode) {
     return (
       <DesktopWidgetView
@@ -452,14 +533,19 @@ export default function App() {
       {isSettingsOpen ? (
         <SettingsView
           settings={settings}
+          sourceLabel={sourceLabel}
           updaterState={updaterState}
           onChange={handleSettingsChange}
           onBack={() => setIsSettingsOpen(false)}
+          onPickFolder={handlePickFolder}
           onNotify={addToast}
           onCheckUpdates={desktopApi ? handleCheckUpdates : undefined}
           onDownloadUpdate={desktopApi ? handleDownloadUpdate : undefined}
           onInstallUpdate={desktopApi ? handleInstallUpdate : undefined}
           onEnsureTodayTemplate={desktopApi ? handleEnsureTodayTemplate : undefined}
+          onPickDailyTemplate={desktopApi ? handlePickDailyTemplate : undefined}
+          onClearDailyTemplate={desktopApi ? handleClearDailyTemplate : undefined}
+          onToggleContextMenu={desktopApi ? handleToggleContextMenu : undefined}
         />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col gap-3.5 px-5 py-4 max-w-[1600px] w-full mx-auto">

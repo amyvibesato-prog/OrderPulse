@@ -19,6 +19,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   quickCaptureEnabled: true,
   autoCreateDailyTemplate: true,
+  dailyTemplatePath: '',
+  contextMenuEnabled: false,
 };
 
 function sanitizeHeaderList(value: unknown, fallback: string[]): string[] {
@@ -88,6 +90,14 @@ export function loadAppSettings(): AppSettings {
         typeof parsed.autoCreateDailyTemplate === 'boolean'
           ? parsed.autoCreateDailyTemplate
           : DEFAULT_APP_SETTINGS.autoCreateDailyTemplate,
+      dailyTemplatePath:
+        typeof parsed.dailyTemplatePath === 'string'
+          ? parsed.dailyTemplatePath.trim()
+          : '',
+      contextMenuEnabled:
+        typeof parsed.contextMenuEnabled === 'boolean'
+          ? parsed.contextMenuEnabled
+          : false,
     };
   } catch {
     return {

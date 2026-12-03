@@ -66,6 +66,8 @@ export interface AppSettings {
   parserRules: ParserSectionRules;
   quickCaptureEnabled: boolean;
   autoCreateDailyTemplate: boolean;
+  dailyTemplatePath: string;
+  contextMenuEnabled: boolean;
 }
 
 export interface ChartBucket {

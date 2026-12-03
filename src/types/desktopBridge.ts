@@ -49,6 +49,19 @@ export interface QuickCapturePayload {
 export interface AutomationConfig {
   quickCaptureEnabled: boolean;
   autoCreateDailyTemplate: boolean;
+  dailyTemplatePath?: string;
+  contextMenuEnabled?: boolean;
+}
+
+export interface PickTemplateResult {
+  filePath: string;
+  fileName: string;
+}
+
+export interface ContextMenuToggleResult {
+  ok: boolean;
+  enabled: boolean;
+  error?: string;
 }
 
 export interface AppendEntryResult {
@@ -93,11 +106,16 @@ export interface OrderPulseDesktopApi {
   onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => () => void;
 
   updateAutomationConfig: (config: AutomationConfig) => Promise<void>;
+  pickDailyTemplate: () => Promise<PickTemplateResult | null>;
+  clearDailyTemplate: () => Promise<void>;
+  setContextMenuEnabled: (enabled: boolean) => Promise<ContextMenuToggleResult>;
   ensureTodayTemplate: () => Promise<EnsureTodayTemplateResult>;
   appendCapturedEntry: (
     target: CaptureTarget,
     blockText: string
   ) => Promise<AppendEntryResult>;
+  getPendingCapture: () => Promise<QuickCapturePayload | null>;
+  closeCaptureWindow: () => void;
   onQuickCaptureTriggered: (
     callback: (payload: QuickCapturePayload) => void
   ) => () => void;

@@ -14,7 +14,7 @@ export function getDesktopApi(): OrderPulseDesktopApi | undefined {
 }
 
 export class NativeFsAdapter implements OrdersSourceAdapter {
-  private sourceLabel = 'Замовлення';
+  private sourceLabel = 'Папку не обрано';
 
   getSourceLabel(): string {
     return this.sourceLabel;
@@ -25,7 +25,7 @@ export class NativeFsAdapter implements OrdersSourceAdapter {
     if (!api) return false;
     const res = await api.pickOrdersFolder();
     if (!res) return false;
-    this.sourceLabel = `Obsidian / ${res.folderName}`;
+    this.sourceLabel = res.folderName || 'Замовлення';
     return true;
   }
 
@@ -34,8 +34,12 @@ export class NativeFsAdapter implements OrdersSourceAdapter {
     if (!api) return [];
 
     const cfg = await api.getOrdersConfig();
+    if (!cfg.folderPath) {
+      this.sourceLabel = 'Папку не обрано';
+      return [];
+    }
     this.sourceLabel = cfg.exists
-      ? `Obsidian / ${cfg.folderName}`
+      ? cfg.folderName
       : `${cfg.folderName} (папку не знайдено)`;
 
     return api.readAllOrderFiles();
