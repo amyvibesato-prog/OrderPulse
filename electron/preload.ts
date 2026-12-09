@@ -3,6 +3,7 @@ import type {
   AutomationConfig,
   CaptureTarget,
   CreateFoldersPayload,
+  OrderEntryMutation,
   OrderPulseDesktopApi,
   QuickCapturePayload,
   UpdaterState,
@@ -34,6 +35,8 @@ const electronAPI: OrderPulseDesktopApi = {
   },
   openNetworkPath: (targetPath: string) => ipcRenderer.invoke('orders:open-path', targetPath),
   openInObsidian: (fileName: string) => ipcRenderer.invoke('orders:open-in-obsidian', fileName),
+  mutateOrderEntry: (mutation: OrderEntryMutation) =>
+    ipcRenderer.invoke('orders:mutate-entry', mutation),
 
   getWidgetState: () => ipcRenderer.invoke('widget:get-state'),
   toggleWidget: () => ipcRenderer.invoke('widget:toggle'),

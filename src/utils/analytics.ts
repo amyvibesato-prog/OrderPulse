@@ -475,6 +475,51 @@ export function buildAnalytics(
       ? Math.round((defectsTotal / defectDenominator) * 1000) / 10
       : 0;
 
+  let ordersAmountTotal = 0;
+  let ordersAmountDaysCount = 0;
+  let defectsAmountTotal = 0;
+  let defectsAmountDaysCount = 0;
+
+  for (const day of periodDays) {
+    let dayOrderAmt = 0;
+    let dayHasOrderAmt = false;
+    for (const o of day.orders) {
+      if (typeof o.amount === 'number' && Number.isFinite(o.amount)) {
+        dayOrderAmt += o.amount;
+        dayHasOrderAmt = true;
+      }
+    }
+    if (dayHasOrderAmt) {
+      ordersAmountTotal += dayOrderAmt;
+      ordersAmountDaysCount += 1;
+    }
+
+    let dayDefectAmt = 0;
+    let dayHasDefectAmt = false;
+    for (const d of day.defects) {
+      if (typeof d.amount === 'number' && Number.isFinite(d.amount)) {
+        dayDefectAmt += d.amount;
+        dayHasDefectAmt = true;
+      }
+    }
+    if (dayHasDefectAmt) {
+      defectsAmountTotal += dayDefectAmt;
+      defectsAmountDaysCount += 1;
+    }
+  }
+
+  ordersAmountTotal = Math.round(ordersAmountTotal * 100) / 100;
+  const ordersAmountAvgPerDay =
+    ordersAmountDaysCount > 0
+      ? Math.round((ordersAmountTotal / ordersAmountDaysCount) * 100) / 100
+      : 0;
+
+  defectsAmountTotal = Math.round(defectsAmountTotal * 100) / 100;
+  const defectsAmountAvgPerDay =
+    defectsAmountDaysCount > 0
+      ? Math.round((defectsAmountTotal / defectsAmountDaysCount) * 100) / 100
+      : 0;
+
   let hasMissingTimestamps = false;
   const buckets: ChartBucket[] = [];
 
@@ -681,6 +726,10 @@ export function buildAnalytics(
       peakDay,
       defectsTotal,
       defectsPct,
+      ordersAmountTotal,
+      ordersAmountAvgPerDay,
+      defectsAmountTotal,
+      defectsAmountAvgPerDay,
       periodStartDate: startDate,
       periodEndDate: endDate,
       subtitleRange: formatSubtitleRange(startDate, endDate),

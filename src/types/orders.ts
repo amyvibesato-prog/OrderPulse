@@ -1,12 +1,15 @@
 export interface OrderEntry {
   id: string;
   date: string;
+  fileName?: string;
+  lineNumber?: number;
   orderNumber: string;
   subIndex: string | null;
   rawTitle: string;
   client: string;
   time: string | null;
   networkPath: string | null;
+  amount: number | null;
   isDefect: boolean;
 }
 
@@ -105,6 +108,10 @@ export interface KpiMetrics {
   peakDay: { count: number; date: string } | null;
   defectsTotal: number;
   defectsPct: number;
+  ordersAmountTotal: number;
+  ordersAmountAvgPerDay: number;
+  defectsAmountTotal: number;
+  defectsAmountAvgPerDay: number;
   periodStartDate: string;
   periodEndDate: string;
   subtitleRange: string;

@@ -220,6 +220,26 @@ function cleanNetworkPathLine(line: string): string {
   return trimmed;
 }
 
+export function parseAmountLine(line: string): number | null {
+  const trimmed = stripMarkdownFormatting(line);
+  const match = trimmed.match(/^сума\s*[:\-–—]\s*([\d\s.,]+)\s*(?:₴|грн\.?)?$/i);
+  if (!match) return null;
+  const normalized = match[1].replace(/\s+/g, '').replace(',', '.');
+  const val = Number(normalized);
+  if (!Number.isFinite(val) || val < 0) return null;
+  return Math.round(val * 100) / 100;
+}
+
+export function formatCurrencyUah(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
+  const formatted = rounded.toLocaleString('uk-UA', {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  });
+  return `${formatted} ₴`;
+}
+
 export function parseOrderDayMarkdown(
   fileName: string,
   content: string,
@@ -372,12 +392,15 @@ export function parseOrderDayMarkdown(
           const candidateEntry: OrderEntry = {
             id: `${date}-candidate-${entryCounter}-${parsed.orderNumber}`,
             date,
+            fileName: cleanFileName,
+            lineNumber,
             orderNumber: parsed.orderNumber,
             subIndex: parsed.subIndex,
             rawTitle: parsed.rawTitle,
             client: parsed.client,
             time: parsed.time,
             networkPath: null,
+            amount: null,
             isDefect: false,
           };
           currentUnknownHeading.warning.candidateEntries?.push(candidateEntry);
@@ -397,12 +420,15 @@ export function parseOrderDayMarkdown(
       const entry: OrderEntry = {
         id: `${date}-${isDefect ? 'defect' : 'order'}-${entryCounter}-${parsed.orderNumber}`,
         date,
+        fileName: cleanFileName,
+        lineNumber,
         orderNumber: parsed.orderNumber,
         subIndex: parsed.subIndex,
         rawTitle: parsed.rawTitle,
         client: parsed.client,
         time: parsed.time,
         networkPath: null,
+        amount: null,
         isDefect,
       };
 
@@ -430,8 +456,8 @@ export function parseOrderDayMarkdown(
       continue;
     }
 
-    // Capture the first non-empty line under a ##### entry (including candidate entries) as networkPath
-    if (expectingNetworkPath && currentEntry !== null && !inLunchBlock) {
+    // Capture networkPath and/or "Сума: ... ₴" lines under a #####/###### entry
+    if (currentEntry !== null && !inLunchBlock) {
       if (trimmed.length === 0) {
         continue;
       }
@@ -439,8 +465,16 @@ export function parseOrderDayMarkdown(
         expectingNetworkPath = false;
         continue;
       }
-      currentEntry.networkPath = cleanNetworkPathLine(trimmed);
-      expectingNetworkPath = false;
+      const parsedAmount = parseAmountLine(trimmed);
+      if (parsedAmount !== null) {
+        currentEntry.amount = parsedAmount;
+        expectingNetworkPath = false;
+        continue;
+      }
+      if (expectingNetworkPath) {
+        currentEntry.networkPath = cleanNetworkPathLine(trimmed);
+        expectingNetworkPath = false;
+      }
     }
   }
 

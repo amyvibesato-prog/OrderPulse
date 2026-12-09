@@ -18,11 +18,16 @@ export const DAILY_NOTE_TEMPLATE = [
   '',
 ].join('\n');
 
-export function buildCapturedOrderBlocks(
+export function formatAmountForMarkdown(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  return `Сума: ${rounded} ₴`;
+}
+
+export function buildCapturedOrderEntries(
   folderPath: string,
   modTime: string,
   numbers: string[]
-): string {
+): { number: string; headingTitle: string; folderPath: string }[] {
   const cleanedPath = folderPath.trim().replace(/[\\/]+$/, '');
   const segments = cleanedPath.split(/[\\/]/);
   const folderName = segments[segments.length - 1] || cleanedPath;
@@ -31,7 +36,7 @@ export function buildCapturedOrderBlocks(
   const order = firstUnderscore >= 0 ? folderName.slice(0, firstUnderscore) : folderName;
   const rest = firstUnderscore >= 0 ? folderName.slice(firstUnderscore + 1) : '';
 
-  const blocks: string[] = [];
+  const items: { number: string; headingTitle: string; folderPath: string }[] = [];
   for (const n of numbers) {
     const cleanNum = n.trim();
     if (!cleanNum) continue;
@@ -41,7 +46,32 @@ export function buildCapturedOrderBlocks(
     } else {
       newName = rest ? `${order}_${cleanNum}_${rest}` : `${order}_${cleanNum}`;
     }
-    blocks.push(`##### ${newName} (${modTime})\n${cleanedPath}`);
+    items.push({
+      number: cleanNum,
+      headingTitle: `${newName} (${modTime})`,
+      folderPath: cleanedPath,
+    });
+  }
+  return items;
+}
+
+export function buildCapturedOrderBlocks(
+  folderPath: string,
+  modTime: string,
+  numbers: string[],
+  amountsByIndex?: (number | null)[]
+): string {
+  const items = buildCapturedOrderEntries(folderPath, modTime, numbers);
+  const blocks: string[] = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const amt = amountsByIndex?.[i];
+    const lines = [`##### ${item.headingTitle}`, item.folderPath];
+    if (typeof amt === 'number' && Number.isFinite(amt) && amt >= 0) {
+      lines.push(formatAmountForMarkdown(amt));
+    }
+    blocks.push(lines.join('\n'));
   }
 
   return blocks.join('\n\n');
@@ -144,4 +174,159 @@ export function insertBlockIntoDailyMarkdown(
     ...betweenBlockAndAfter,
     ...after,
   ].join(eol);
+}
+
+export type EntryMutationRequest =
+  | {
+      action: 'set-amount';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      amount: number | null;
+    }
+  | {
+      action: 'edit';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      newTitle: string;
+      newNetworkPath: string | null;
+      newAmount: number | null;
+    }
+  | {
+      action: 'delete';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+    };
+
+function isEntryHeadingLine(trimmed: string): boolean {
+  return /^#{5,6}\s+.+$/.test(trimmed);
+}
+
+function isAmountMarkdownLine(trimmed: string): boolean {
+  const stripped = trimmed.replace(/\*\*/g, '').replace(/__/g, '').trim();
+  return /^сума\s*[:\-–—]\s*[\d\s.,]+\s*(?:₴|грн\.?)?$/i.test(stripped);
+}
+
+function findEntryHeaderIndex(
+  lines: string[],
+  rawTitle: string,
+  lineNumber?: number
+): number {
+  const normTarget = normalizeHeading(rawTitle);
+
+  if (typeof lineNumber === 'number' && lineNumber >= 1 && lineNumber <= lines.length) {
+    const idx = lineNumber - 1;
+    const m = lines[idx].trim().match(/^#{5,6}\s+(.+)$/);
+    if (m && normalizeHeading(m[1]) === normTarget) {
+      return idx;
+    }
+  }
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].trim().match(/^#{5,6}\s+(.+)$/);
+    if (m && normalizeHeading(m[1]) === normTarget) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+export function mutateOrderEntryInMarkdown(
+  existingContent: string,
+  mutation: EntryMutationRequest
+): { ok: true; content: string } | { ok: false; error: string } {
+  const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
+  const lines = existingContent.split(/\r?\n/);
+
+  const headerIdx = findEntryHeaderIndex(lines, mutation.rawTitle, mutation.lineNumber);
+  if (headerIdx === -1) {
+    return { ok: false, error: 'Не вдалося знайти запис у файлі нотатки.' };
+  }
+
+  const headerMatch = lines[headerIdx].trim().match(/^(#{5,6})\s+(.+)$/);
+  const hashes = headerMatch ? headerMatch[1] : '#####';
+
+  // Find end of this entry block (next heading or EOF)
+  let blockEndIdx = lines.length;
+  for (let i = headerIdx + 1; i < lines.length; i += 1) {
+    const t = lines[i].trim();
+    if (isSectionBoundaryLine(t) || isEntryHeadingLine(t)) {
+      blockEndIdx = i;
+      break;
+    }
+  }
+
+  // Locate non-empty body lines inside [headerIdx + 1 .. blockEndIdx)
+  let pathLineIdx = -1;
+  let amountLineIdx = -1;
+  for (let i = headerIdx + 1; i < blockEndIdx; i += 1) {
+    const t = lines[i].trim();
+    if (!t || t === '---' || t === '***') continue;
+    if (isAmountMarkdownLine(t)) {
+      if (amountLineIdx === -1) amountLineIdx = i;
+    } else if (pathLineIdx === -1) {
+      pathLineIdx = i;
+    }
+  }
+
+  if (mutation.action === 'delete') {
+    const nextLines = [...lines.slice(0, headerIdx), ...lines.slice(blockEndIdx)];
+    return { ok: true, content: nextLines.join(eol) };
+  }
+
+  if (mutation.action === 'set-amount') {
+    const nextLines = [...lines];
+    const hasAmount =
+      typeof mutation.amount === 'number' &&
+      Number.isFinite(mutation.amount) &&
+      mutation.amount >= 0;
+
+    if (amountLineIdx !== -1) {
+      if (hasAmount) {
+        nextLines[amountLineIdx] = formatAmountForMarkdown(mutation.amount!);
+      } else {
+        nextLines.splice(amountLineIdx, 1);
+      }
+    } else if (hasAmount) {
+      const insertAt = pathLineIdx !== -1 ? pathLineIdx + 1 : headerIdx + 1;
+      nextLines.splice(insertAt, 0, formatAmountForMarkdown(mutation.amount!));
+    }
+
+    return { ok: true, content: nextLines.join(eol) };
+  }
+
+  // action === 'edit'
+  const cleanTitle = mutation.newTitle.trim();
+  if (!cleanTitle) {
+    return { ok: false, error: 'Заголовок запису не може бути порожнім.' };
+  }
+  const cleanPath = mutation.newNetworkPath?.trim() || null;
+  const hasAmount =
+    typeof mutation.newAmount === 'number' &&
+    Number.isFinite(mutation.newAmount) &&
+    mutation.newAmount >= 0;
+
+  // Preserve trailing blank lines between this entry and the next block
+  let trailingBlankCount = 0;
+  for (let i = blockEndIdx - 1; i > headerIdx; i -= 1) {
+    if (lines[i].trim() === '') trailingBlankCount += 1;
+    else break;
+  }
+
+  const rebuiltBlock: string[] = [`${hashes} ${cleanTitle}`];
+  if (cleanPath) rebuiltBlock.push(cleanPath);
+  if (hasAmount) rebuiltBlock.push(formatAmountForMarkdown(mutation.newAmount!));
+  for (let b = 0; b < trailingBlankCount; b += 1) {
+    rebuiltBlock.push('');
+  }
+
+  const nextLines = [
+    ...lines.slice(0, headerIdx),
+    ...rebuiltBlock,
+    ...lines.slice(blockEndIdx),
+  ];
+  return { ok: true, content: nextLines.join(eol) };
 }

@@ -18,6 +18,7 @@ import { getDesktopApi, NativeFsAdapter } from './storage/NativeFsAdapter';
 import type {
   CaptureTarget,
   CreateFoldersPayload,
+  OrderEntryMutation,
   QuickCapturePayload,
   RawOrderFile,
   UpdaterState,
@@ -413,6 +414,29 @@ export default function App() {
     [addToast, desktopApi]
   );
 
+  const handleMutateOrderEntry = useCallback(
+    async (mutation: OrderEntryMutation): Promise<boolean> => {
+      if (!desktopApi) {
+        addToast('Редагування .md-файлів доступне у Windows-додатку');
+        return false;
+      }
+      const res = await desktopApi.mutateOrderEntry(mutation);
+      if (!res.ok) {
+        addToast(res.error || 'Не вдалося оновити запис');
+        return false;
+      }
+      if (mutation.action === 'delete') {
+        addToast('Запис видалено');
+      } else if (mutation.action === 'set-amount') {
+        addToast(mutation.amount !== null ? 'Суму збережено' : 'Суму прибрано');
+      } else {
+        addToast('Запис оновлено');
+      }
+      return true;
+    },
+    [addToast, desktopApi]
+  );
+
   const handleOpenInObsidian = useCallback(
     async (fileName: string) => {
       if (desktopApi) {
@@ -792,6 +816,7 @@ export default function App() {
               onSetShowDefectsOnly={setShowDefectsOnly}
               onPickFolder={handlePickFolder}
               onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
+              onMutateEntry={handleMutateOrderEntry}
               onCopySuccess={addToast}
             />
           </div>

@@ -8,12 +8,14 @@ import type {
   AutomationConfig,
   CaptureTarget,
   CreateFoldersPayload,
+  OrderEntryMutation,
   QuickCapturePayload,
   UpdaterState,
 } from '../src/types/desktopBridge';
 import {
   DAILY_NOTE_TEMPLATE,
   insertBlockIntoDailyMarkdown,
+  mutateOrderEntryInMarkdown,
 } from '../src/utils/dailyNoteWriter';
 
 interface WindowState {
@@ -188,8 +190,8 @@ function getSelectedExplorerFolderPath(): Promise<string | null> {
   });
 }
 
-const CAPTURE_WIDTH = 440;
-const CAPTURE_HEIGHT = 430;
+const CAPTURE_WIDTH = 460;
+const CAPTURE_HEIGHT = 490;
 const FOLDERS_WIDTH = 460;
 const FOLDERS_HEIGHT = 420;
 
@@ -1156,6 +1158,39 @@ function registerIpcHandlers(): void {
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Не вдалося відкрити файл в Obsidian.',
+      };
+    }
+  });
+
+  ipcMain.handle('orders:mutate-entry', async (_event, mutation: OrderEntryMutation) => {
+    const safeName =
+      typeof mutation?.fileName === 'string' ? path.basename(mutation.fileName.trim()) : '';
+    if (!safeName || !ORDER_FILE_REGEX.test(safeName)) {
+      return { ok: false, error: 'Некоректне ім’я файлу нотатки.' };
+    }
+    if (!activeFolderPath || !fsSync.existsSync(activeFolderPath)) {
+      return { ok: false, error: 'Папка з нотатками замовлень недоступна.' };
+    }
+    const fullPath = path.join(activeFolderPath, safeName);
+    if (!fsSync.existsSync(fullPath)) {
+      return { ok: false, error: 'Файл нотатки не знайдено.' };
+    }
+    try {
+      const existing = await fs.readFile(fullPath, 'utf-8');
+      const result = mutateOrderEntryInMarkdown(existing, mutation);
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+      }
+      await fs.writeFile(fullPath, result.content, 'utf-8');
+      broadcastOrdersChanged();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Не вдалося оновити файл нотатки.',
       };
     }
   });

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Search, X } from 'lucide-react';
+import type { OrderEntryMutation } from '../types/desktopBridge';
 import type {
   ChartBucket,
   CountMode,
@@ -15,7 +16,18 @@ import {
   formatShortDateUk,
   formatTimeDisplay,
 } from '../utils/analytics';
-import { formatOrderCode, formatPluralUk } from '../utils/ordersParser';
+import {
+  formatCurrencyUah,
+  formatOrderCode,
+  formatPluralUk,
+} from '../utils/ordersParser';
+import {
+  EntryActionModal,
+  EntryContextMenu,
+  type EntryContextMenuState,
+  type EntryDialogMode,
+  type EntryDialogState,
+} from './EntryContextMenuModals';
 
 interface OrdersListPanelProps {
   allDays: DayRecord[];
@@ -32,6 +44,7 @@ interface OrdersListPanelProps {
   onSetShowDefectsOnly: (showDefects: boolean) => void;
   onPickFolder: () => void;
   onOpenPath?: (path: string) => void;
+  onMutateEntry?: (mutation: OrderEntryMutation) => Promise<boolean>;
   onCopySuccess: (message: string) => void;
 }
 
@@ -137,13 +150,41 @@ export function OrdersListPanel({
   onSetShowDefectsOnly,
   onPickFolder,
   onOpenPath,
+  onMutateEntry,
   onCopySuccess,
 }: OrdersListPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [rowLimit, setRowLimit] = useState(INITIAL_ROW_LIMIT);
+  const [contextMenu, setContextMenu] = useState<EntryContextMenuState | null>(null);
+  const [entryDialog, setEntryDialog] = useState<EntryDialogState | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openEntryContextMenu = (e: React.MouseEvent, entry: OrderEntry) => {
+    if (!onMutateEntry) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ entry, x: e.clientX, y: e.clientY });
+  };
+
+  const handleSelectMenuAction = (mode: EntryDialogMode, entry: OrderEntry) => {
+    setEntryDialog({ mode, entry });
+  };
+
+  const handleConfirmEntryMutation = async (mutation: OrderEntryMutation) => {
+    if (!onMutateEntry) return;
+    setIsMutating(true);
+    try {
+      const ok = await onMutateEntry(mutation);
+      if (ok) {
+        setEntryDialog(null);
+      }
+    } finally {
+      setIsMutating(false);
+    }
+  };
 
   // Global Ctrl+F / Cmd+F matched via e.code === 'KeyF' (works on uk-UA & en-US layouts)
   useEffect(() => {
@@ -652,6 +693,7 @@ export function OrdersListPanel({
                       return (
                         <div
                           key={row.key}
+                          onContextMenu={(e) => openEntryContextMenu(e, entry)}
                           className="flex items-center gap-3 py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150"
                         >
                           <span
@@ -688,6 +730,18 @@ export function OrdersListPanel({
                               ''
                             )}
                           </span>
+
+                          {entry.amount !== null && (
+                            <span
+                              className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                entry.isDefect
+                                  ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                  : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                              }`}
+                            >
+                              {formatCurrencyUah(entry.amount)}
+                            </span>
+                          )}
 
                           {entry.time && (
                             <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
@@ -732,12 +786,18 @@ export function OrdersListPanel({
                     // Expandable grouped row in 'unique' mode
                     const isExpanded = expandedGroups.has(row.key);
                     const isGroupCopied = copiedId === row.key;
+                    const groupAmount = row.entries.reduce(
+                      (sum, item) => sum + (item.amount ?? 0),
+                      0
+                    );
+                    const hasGroupAmount = row.entries.some((item) => item.amount !== null);
                     return (
                       <div key={row.key}>
                         <div
                           role="button"
                           tabIndex={0}
                           onClick={() => toggleGroupExpand(row.key)}
+                          onContextMenu={(e) => openEntryContextMenu(e, row.entries[0])}
                           onKeyDown={(e) => {
                             if (e.code === 'Enter' || e.code === 'Space') {
                               e.preventDefault();
@@ -784,6 +844,18 @@ export function OrdersListPanel({
                           >
                             {row.networkPath ?? ''}
                           </span>
+
+                          {hasGroupAmount && (
+                            <span
+                              className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                showDefectsOnly
+                                  ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                  : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                              }`}
+                            >
+                              {formatCurrencyUah(groupAmount)}
+                            </span>
+                          )}
 
                           {row.time && (
                             <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
@@ -834,6 +906,7 @@ export function OrdersListPanel({
                               return (
                                 <div
                                   key={sub.id}
+                                  onContextMenu={(e) => openEntryContextMenu(e, sub)}
                                   className="flex items-center gap-2.5 py-1 px-2 rounded-[5px] bg-[#090A0D] border border-[#181B23]"
                                 >
                                   <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
@@ -865,6 +938,17 @@ export function OrdersListPanel({
                                       ''
                                     )}
                                   </span>
+                                  {sub.amount !== null && (
+                                    <span
+                                      className={`font-mono-tabular text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                        sub.isDefect
+                                          ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                          : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                                      }`}
+                                    >
+                                      {formatCurrencyUah(sub.amount)}
+                                    </span>
+                                  )}
                                   {sub.time && (
                                     <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
                                       {formatTimeDisplay(sub.time, timeFormat)}
@@ -926,6 +1010,19 @@ export function OrdersListPanel({
           </div>
         )}
       </div>
+
+      <EntryContextMenu
+        menu={contextMenu}
+        onAction={handleSelectMenuAction}
+        onClose={() => setContextMenu(null)}
+      />
+
+      <EntryActionModal
+        dialog={entryDialog}
+        isSubmitting={isMutating}
+        onSubmit={handleConfirmEntryMutation}
+        onClose={() => setEntryDialog(null)}
+      />
     </section>
   );
 }

@@ -75,6 +75,35 @@ export interface CreateFoldersResult {
   error?: string;
 }
 
+export type OrderEntryMutation =
+  | {
+      action: 'set-amount';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      amount: number | null;
+    }
+  | {
+      action: 'edit';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      newTitle: string;
+      newNetworkPath: string | null;
+      newAmount: number | null;
+    }
+  | {
+      action: 'delete';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+    };
+
+export interface MutateEntryResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface AppendEntryResult {
   ok: boolean;
   fileName?: string;
@@ -102,6 +131,7 @@ export interface OrderPulseDesktopApi {
   onOrdersChanged: (callback: () => void) => () => void;
   openNetworkPath: (targetPath: string) => Promise<OpenPathResult>;
   openInObsidian: (fileName: string) => Promise<OpenPathResult>;
+  mutateOrderEntry: (mutation: OrderEntryMutation) => Promise<MutateEntryResult>;
 
   getWidgetState: () => Promise<WidgetPublicState>;
   toggleWidget: () => Promise<WidgetPublicState>;
