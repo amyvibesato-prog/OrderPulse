@@ -95,6 +95,8 @@ export interface ChartBucket {
   positionsCount: number;
   uniqueCount: number;
   defectsCount: number;
+  ordersAmount: number;
+  defectsAmount: number;
   value: number;
   hour?: number;
   hasMissingTime?: boolean;

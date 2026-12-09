@@ -790,6 +790,7 @@ export default function App() {
               canPrevMonth={canPrevMonth}
               canNextMonth={canNextMonth}
               avgPerWorkingDay={analytics.kpi.avgPerWorkingDay}
+              avgAmountPerDay={analytics.kpi.ordersAmountAvgPerDay}
               hasMissingTimestamps={analytics.hasMissingTimestamps}
               hasData={days.length > 0}
               isLoading={isLoading}

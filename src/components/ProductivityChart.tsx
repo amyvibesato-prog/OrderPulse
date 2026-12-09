@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { ChartBucket, PeriodWindow } from '../types/orders';
 import { formatDateUk, formatYearMonthUk } from '../utils/analytics';
-import { formatPluralUk } from '../utils/ordersParser';
+import { formatCurrencyUah, formatPluralUk } from '../utils/ordersParser';
 
 interface ProductivityChartProps {
   buckets: ChartBucket[];
@@ -15,6 +15,7 @@ interface ProductivityChartProps {
   canPrevMonth?: boolean;
   canNextMonth?: boolean;
   avgPerWorkingDay: number;
+  avgAmountPerDay?: number;
   hasMissingTimestamps: boolean;
   hasData: boolean;
   isLoading: boolean;
@@ -100,6 +101,19 @@ function getVisibleXLabelIndices(
   return indices;
 }
 
+function formatCompactAmountTick(value: number): string {
+  if (value === 0) return '0';
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return String(Math.round(value));
+}
+
 export function ProductivityChart({
   buckets,
   subtitleRange,
@@ -111,6 +125,7 @@ export function ProductivityChart({
   canPrevMonth = false,
   canNextMonth = false,
   avgPerWorkingDay,
+  avgAmountPerDay = 0,
   hasMissingTimestamps,
   hasData,
   isLoading,
@@ -124,8 +139,11 @@ export function ProductivityChart({
 }: ProductivityChartProps) {
   const gradientId = useId();
   const defectGradientId = useId();
+  const amountGradientId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ width: 580, height: 280 });
+  const amountContainerRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 580, height: 220 });
+  const [amountSize, setAmountSize] = useState({ width: 580, height: 120 });
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   useEffect(() => {
@@ -148,6 +166,27 @@ export function ProductivityChart({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (compact) return;
+    const el = amountContainerRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setAmountSize({
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
+      }
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [compact]);
+
   // Reset hover when buckets change
   useEffect(() => {
     setHoveredIdx(null);
@@ -161,8 +200,16 @@ export function ProductivityChart({
     () => buckets.reduce((sum, b) => sum + b.defectsCount, 0),
     [buckets]
   );
+  const totalOrdersAmount = useMemo(
+    () =>
+      Math.round(
+        buckets.reduce((sum, b) => sum + b.ordersAmount, 0) * 100
+      ) / 100,
+    [buckets]
+  );
   const totalActivity = totalValue + totalDefects;
   const hasDefectsInBuckets = totalDefects > 0;
+  const hasAmountInBuckets = totalOrdersAmount > 0;
 
   const padding = compact
     ? { top: 14, right: 12, bottom: 24, left: 30 }
@@ -266,6 +313,68 @@ export function ProductivityChart({
   const avgLabelText = `сер. ${avgPerWorkingDay.toFixed(1)}`;
   const avgBadgeWidth = Math.max(54, avgLabelText.length * 6.4 + 12);
   const avgLabelY = Math.max(padding.top + 9, Math.min(baselineY - 9, avgY));
+
+  // Separate green vector chart geometry for Revenue (₴)
+  const amountPadding = { top: 12, right: 16, bottom: 22, left: 42 };
+  const amountPlotWidth = Math.max(
+    100,
+    amountSize.width - amountPadding.left - amountPadding.right
+  );
+  const amountPlotHeight = Math.max(
+    46,
+    amountSize.height - amountPadding.top - amountPadding.bottom
+  );
+  const amountBaselineY = amountPadding.top + amountPlotHeight;
+
+  const maxAmountVal = useMemo(
+    () => buckets.reduce((max, b) => (b.ordersAmount > max ? b.ordersAmount : max), 0),
+    [buckets]
+  );
+  const amountYMax = computeNiceYMax(maxAmountVal);
+
+  const amountPoints: Point[] = useMemo(() => {
+    if (buckets.length === 0) return [];
+    if (buckets.length === 1) {
+      const y = amountBaselineY - (buckets[0].ordersAmount / amountYMax) * amountPlotHeight;
+      return [{ x: amountPadding.left + amountPlotWidth / 2, y }];
+    }
+    return buckets.map((bucket, idx) => {
+      const x = amountPadding.left + (idx / (buckets.length - 1)) * amountPlotWidth;
+      const y = amountBaselineY - (bucket.ordersAmount / amountYMax) * amountPlotHeight;
+      return { x, y };
+    });
+  }, [buckets, amountBaselineY, amountYMax, amountPlotHeight, amountPadding.left, amountPlotWidth]);
+
+  const amountLinePath = useMemo(
+    () => (hasAmountInBuckets ? buildSmoothSvgPath(amountPoints) : ''),
+    [hasAmountInBuckets, amountPoints]
+  );
+  const amountAreaPath = useMemo(() => {
+    if (!hasAmountInBuckets || amountPoints.length < 2) return '';
+    const first = amountPoints[0];
+    const last = amountPoints[amountPoints.length - 1];
+    return `${amountLinePath} L ${last.x.toFixed(2)} ${amountBaselineY.toFixed(
+      2
+    )} L ${first.x.toFixed(2)} ${amountBaselineY.toFixed(2)} Z`;
+  }, [hasAmountInBuckets, amountPoints, amountLinePath, amountBaselineY]);
+
+  const amountYTicks = useMemo(() => {
+    return [0, 0.5, 1].map((ratio) => ({
+      value: Math.round(amountYMax * ratio),
+      y: amountBaselineY - ratio * amountPlotHeight,
+    }));
+  }, [amountYMax, amountBaselineY, amountPlotHeight]);
+
+  const activeAmountPoint = activeIdx !== null ? amountPoints[activeIdx] : null;
+  const showAmountAvgLine =
+    !compact &&
+    (period === 'week' || period === 'month') &&
+    avgAmountPerDay > 0 &&
+    buckets.length > 1 &&
+    avgAmountPerDay <= amountYMax;
+  const amountAvgY = showAmountAvgLine
+    ? amountBaselineY - (avgAmountPerDay / amountYMax) * amountPlotHeight
+    : 0;
 
   // Compute clamped tooltip coordinates
   const tooltipStyle = useMemo(() => {
@@ -387,8 +496,8 @@ export function ProductivityChart({
 
       <div
         ref={containerRef}
-        className={`relative flex-1 select-none ${
-          compact ? 'min-h-0' : 'min-h-[220px] mt-3'
+        className={`relative select-none ${
+          compact ? 'flex-1 min-h-0' : 'flex-[1.55] min-h-[175px] mt-3'
         }`}
         onMouseLeave={() => setHoveredIdx(null)}
       >
@@ -752,10 +861,21 @@ export function ProductivityChart({
                     )
                   </span>
                 </div>
+                {activeBucket.ordersAmount > 0 && (
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium text-[#10B981] tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+                    <span>Сума: {formatCurrencyUah(activeBucket.ordersAmount)}</span>
+                  </div>
+                )}
                 {activeBucket.defectsCount > 0 && (
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-medium text-[#F59E0B] tabular-nums">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                    <span>Брак: {activeBucket.defectsCount}</span>
+                    <span>
+                      Брак: {activeBucket.defectsCount}
+                      {activeBucket.defectsAmount > 0
+                        ? ` (${formatCurrencyUah(activeBucket.defectsAmount)})`
+                        : ''}
+                    </span>
                   </div>
                 )}
               </div>
@@ -763,6 +883,251 @@ export function ProductivityChart({
           </>
         )}
       </div>
+
+      {/* Dedicated Green Vector Revenue Chart (same screen, below orders/defects) */}
+      {!compact && (
+        <div className="mt-3 pt-3 border-t border-[#181B23] flex-1 min-h-[125px] flex flex-col">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#D4D4D8]">
+              <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
+              <span>Динаміка суми замовлень</span>
+            </div>
+            <span className="text-[11.5px] font-mono-tabular text-[#10B981]">
+              {formatCurrencyUah(totalOrdersAmount)}
+            </span>
+          </div>
+
+          <div
+            ref={amountContainerRef}
+            className="relative flex-1 min-h-[96px] mt-1 select-none"
+            onMouseLeave={() => setHoveredIdx(null)}
+          >
+            {isLoading ? (
+              <div className="w-full h-full rounded-md bg-[#151820]/40 animate-pulse" />
+            ) : !hasAmountInBuckets ? (
+              <div className="w-full h-full flex items-center justify-center text-center px-3">
+                <span className="text-[11.5px] text-[#6B7280]">
+                  Немає вказаних сум за вибраний період (додайте через ПКМ → «Вписати суму»)
+                </span>
+              </div>
+            ) : (
+              <svg
+                width={amountSize.width}
+                height={amountSize.height}
+                viewBox={`0 0 ${amountSize.width} ${amountSize.height}`}
+                className="block w-full h-full overflow-visible"
+                role="img"
+                aria-label="Векторний графік суми замовлень у гривнях"
+              >
+                <defs>
+                  <linearGradient id={amountGradientId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="rgba(16, 185, 129, 0.28)" />
+                    <stop offset="100%" stopColor="rgba(16, 185, 129, 0.0)" />
+                  </linearGradient>
+                </defs>
+
+                {/* Horizontal gridlines & compact Y labels */}
+                {amountYTicks.map((tick, idx) => (
+                  <g key={idx}>
+                    <line
+                      x1={amountPadding.left}
+                      y1={tick.y}
+                      x2={amountPadding.left + amountPlotWidth}
+                      y2={tick.y}
+                      stroke={idx === 0 ? 'rgba(255,255,255,0.08)' : 'var(--chart-grid)'}
+                      strokeDasharray={idx === 0 ? undefined : '3 3'}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={amountPadding.left - 8}
+                      y={tick.y + 3.5}
+                      textAnchor="end"
+                      fill="#6B7280"
+                      fontSize={10}
+                      className="font-mono-tabular"
+                    >
+                      {formatCompactAmountTick(tick.value)}
+                    </text>
+                  </g>
+                ))}
+
+                {/* Single summary bar or smooth green Bezier curve */}
+                {isSingleSummaryBar ? (
+                  <rect
+                    x={amountPoints[0].x - 24}
+                    y={amountPoints[0].y}
+                    width={48}
+                    height={Math.max(2, amountBaselineY - amountPoints[0].y)}
+                    rx={5}
+                    fill={`url(#${amountGradientId})`}
+                    stroke="#10B981"
+                    strokeWidth={1.5}
+                  />
+                ) : (
+                  <>
+                    {amountAreaPath && (
+                      <path d={amountAreaPath} fill={`url(#${amountGradientId})`} />
+                    )}
+                    {amountLinePath && (
+                      <path
+                        d={amountLinePath}
+                        fill="none"
+                        stroke="#10B981"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                  </>
+                )}
+
+                {/* Average daily amount reference line */}
+                {showAmountAvgLine && (
+                  <line
+                    x1={amountPadding.left}
+                    y1={amountAvgY}
+                    x2={amountPadding.left + amountPlotWidth}
+                    y2={amountAvgY}
+                    stroke="rgba(16, 185, 129, 0.4)"
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                  />
+                )}
+
+                {/* Pinned point */}
+                {pinnedIdx >= 0 && amountPoints[pinnedIdx] && (
+                  <g>
+                    <line
+                      x1={amountPoints[pinnedIdx].x}
+                      y1={amountPadding.top}
+                      x2={amountPoints[pinnedIdx].x}
+                      y2={amountBaselineY}
+                      stroke="rgba(16, 185, 129, 0.35)"
+                      strokeWidth={1}
+                    />
+                    <circle
+                      cx={amountPoints[pinnedIdx].x}
+                      cy={amountPoints[pinnedIdx].y}
+                      r={6.5}
+                      fill="rgba(16, 185, 129, 0.2)"
+                    />
+                    <circle
+                      cx={amountPoints[pinnedIdx].x}
+                      cy={amountPoints[pinnedIdx].y}
+                      r={4}
+                      fill="#0E1014"
+                      stroke="#10B981"
+                      strokeWidth={2.2}
+                    />
+                  </g>
+                )}
+
+                {/* Synchronized hover dot & hairline */}
+                {activeAmountPoint && (
+                  <g className="pointer-events-none">
+                    <line
+                      x1={activeAmountPoint.x}
+                      y1={amountPadding.top}
+                      x2={activeAmountPoint.x}
+                      y2={amountBaselineY}
+                      stroke="rgba(255, 255, 255, 0.16)"
+                      strokeWidth={1}
+                    />
+                    <circle
+                      cx={activeAmountPoint.x}
+                      cy={activeAmountPoint.y}
+                      r={8}
+                      fill="rgba(16, 185, 129, 0.22)"
+                    />
+                    <circle
+                      cx={activeAmountPoint.x}
+                      cy={activeAmountPoint.y}
+                      r={4}
+                      fill="#0E1014"
+                      stroke="#10B981"
+                      strokeWidth={2.2}
+                    />
+                  </g>
+                )}
+
+                {/* X-axis labels */}
+                {buckets.map((bucket, idx) => {
+                  if (!visibleXIndices.has(idx) || !amountPoints[idx]) return null;
+                  const isFirst = idx === 0;
+                  const isLast = idx === buckets.length - 1;
+                  const anchor =
+                    buckets.length === 1
+                      ? 'middle'
+                      : isFirst
+                      ? 'start'
+                      : isLast
+                      ? 'end'
+                      : 'middle';
+                  return (
+                    <text
+                      key={`amt-x-${bucket.key}`}
+                      x={amountPoints[idx].x}
+                      y={amountBaselineY + 15}
+                      textAnchor={anchor}
+                      fill={
+                        selectedBucketKey === bucket.key || hoveredIdx === idx
+                          ? '#D4D4D8'
+                          : '#6B7280'
+                      }
+                      fontSize={10}
+                      className="font-mono-tabular"
+                    >
+                      {bucket.axisLabel}
+                    </text>
+                  );
+                })}
+
+                {/* Interactive hit-columns synced with main chart */}
+                {buckets.map((bucket, idx) => {
+                  const currX = amountPoints[idx]?.x ?? amountPadding.left;
+                  const prevX =
+                    idx > 0
+                      ? (amountPoints[idx - 1].x + currX) / 2
+                      : amountPadding.left;
+                  const nextX =
+                    idx < buckets.length - 1
+                      ? (currX + amountPoints[idx + 1].x) / 2
+                      : amountPadding.left + amountPlotWidth;
+                  const colWidth = Math.max(4, nextX - prevX);
+                  return (
+                    <rect
+                      key={`amt-hit-${bucket.key}`}
+                      x={prevX}
+                      y={amountPadding.top}
+                      width={colWidth}
+                      height={amountPlotHeight + 20}
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                      onMouseMove={() => {
+                        if (hoveredIdx !== idx) setHoveredIdx(idx);
+                      }}
+                      onClick={() => {
+                        onSelectBucket(
+                          selectedBucketKey === bucket.key ? null : bucket.key
+                        );
+                      }}
+                      onDoubleClick={() => {
+                        if (
+                          (period === 'week' || period === 'month') &&
+                          bucket.startDate === bucket.endDate
+                        ) {
+                          onDrillDownDay(bucket.startDate);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </svg>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

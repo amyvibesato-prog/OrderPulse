@@ -537,6 +537,8 @@ export function buildAnalytics(
           positionsCount: 0,
           uniqueCount: 0,
           defectsCount: 0,
+          ordersAmount: 0,
+          defectsAmount: 0,
           value: 0,
           hour: h,
         });
@@ -546,6 +548,14 @@ export function buildAnalytics(
       const timedEntries = allDayEntries.filter((o) => o.time !== null);
       if (timedEntries.length === 0) {
         hasMissingTimestamps = true;
+        const dayOrdersAmt =
+          Math.round(
+            dayRecord.orders.reduce((s, o) => s + (o.amount ?? 0), 0) * 100
+          ) / 100;
+        const dayDefectsAmt =
+          Math.round(
+            dayRecord.defects.reduce((s, d) => s + (d.amount ?? 0), 0) * 100
+          ) / 100;
         buckets.push({
           key: `${endDate}-all`,
           axisLabel: formatShortDateUk(endDate),
@@ -555,6 +565,8 @@ export function buildAnalytics(
           positionsCount: dayRecord.positionCount,
           uniqueCount: dayRecord.uniqueOrderCount,
           defectsCount: dayRecord.defects.length,
+          ordersAmount: dayOrdersAmt,
+          defectsAmount: dayDefectsAmt,
           value:
             countMode === 'positions'
               ? dayRecord.positionCount
@@ -587,6 +599,14 @@ export function buildAnalytics(
           });
           const uniqueCount = new Set(hourOrders.map((o) => o.orderNumber)).size;
           const positionsCount = hourOrders.length;
+          const hourOrdersAmt =
+            Math.round(
+              hourOrders.reduce((s, o) => s + (o.amount ?? 0), 0) * 100
+            ) / 100;
+          const hourDefectsAmt =
+            Math.round(
+              hourDefects.reduce((s, d) => s + (d.amount ?? 0), 0) * 100
+            ) / 100;
 
           buckets.push({
             key: `${endDate}-${hh}`,
@@ -597,6 +617,8 @@ export function buildAnalytics(
             positionsCount,
             uniqueCount,
             defectsCount: hourDefects.length,
+            ordersAmount: hourOrdersAmt,
+            defectsAmount: hourDefectsAmt,
             value: countMode === 'positions' ? positionsCount : uniqueCount,
             hour: h,
           });
@@ -613,6 +635,14 @@ export function buildAnalytics(
       const positionsCount = record.positionCount;
       const uniqueCount = record.uniqueOrderCount;
       const defectsCount = record.defects.length;
+      const ordersAmount =
+        Math.round(
+          record.orders.reduce((s, o) => s + (o.amount ?? 0), 0) * 100
+        ) / 100;
+      const defectsAmount =
+        Math.round(
+          record.defects.reduce((s, d) => s + (d.amount ?? 0), 0) * 100
+        ) / 100;
 
       buckets.push({
         key: iso,
@@ -626,6 +656,8 @@ export function buildAnalytics(
         positionsCount,
         uniqueCount,
         defectsCount,
+        ordersAmount,
+        defectsAmount,
         value: countMode === 'positions' ? positionsCount : uniqueCount,
       });
     }
@@ -639,6 +671,8 @@ export function buildAnalytics(
       let positionsCount = 0;
       let uniqueCount = 0;
       let defectsCount = 0;
+      let ordersAmount = 0;
+      let defectsAmount = 0;
 
       for (let cur = clampedStart; cur <= wEnd; cur = addDays(cur, 1)) {
         const record = dayMap.get(cur);
@@ -646,6 +680,8 @@ export function buildAnalytics(
           positionsCount += record.positionCount;
           uniqueCount += record.uniqueOrderCount;
           defectsCount += record.defects.length;
+          ordersAmount += record.orders.reduce((s, o) => s + (o.amount ?? 0), 0);
+          defectsAmount += record.defects.reduce((s, d) => s + (d.amount ?? 0), 0);
         }
       }
 
@@ -658,6 +694,8 @@ export function buildAnalytics(
         positionsCount,
         uniqueCount,
         defectsCount,
+        ordersAmount: Math.round(ordersAmount * 100) / 100,
+        defectsAmount: Math.round(defectsAmount * 100) / 100,
         value: countMode === 'positions' ? positionsCount : uniqueCount,
       });
     }
@@ -682,12 +720,16 @@ export function buildAnalytics(
       let positionsCount = 0;
       let uniqueCount = 0;
       let defectsCount = 0;
+      let ordersAmount = 0;
+      let defectsAmount = 0;
 
       for (const day of periodDays) {
         if (day.date >= mStart && day.date <= mEnd) {
           positionsCount += day.positionCount;
           uniqueCount += day.uniqueOrderCount;
           defectsCount += day.defects.length;
+          ordersAmount += day.orders.reduce((s, o) => s + (o.amount ?? 0), 0);
+          defectsAmount += day.defects.reduce((s, d) => s + (d.amount ?? 0), 0);
         }
       }
 
@@ -705,6 +747,8 @@ export function buildAnalytics(
         positionsCount,
         uniqueCount,
         defectsCount,
+        ordersAmount: Math.round(ordersAmount * 100) / 100,
+        defectsAmount: Math.round(defectsAmount * 100) / 100,
         value: countMode === 'positions' ? positionsCount : uniqueCount,
       });
 
