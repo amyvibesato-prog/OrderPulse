@@ -349,7 +349,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.7.0
+                v1.8.0
               </span>
             </div>
           </div>
@@ -549,6 +549,82 @@ export function SettingsView({
                   }`}
                 >
                   12 год (2:30 PM)
+                </button>
+              </div>
+            </div>
+
+            {/* 5. Векторний графік браку */}
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#F4F4F5]">
+                <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>Векторний графік браку</span>
+              </span>
+              <div
+                role="group"
+                aria-label="Відображення графіка браку"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...settings, showDefectsChart: true })}
+                  aria-pressed={settings.showDefectsChart}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                    settings.showDefectsChart
+                      ? 'bg-[rgba(245,158,11,0.14)] text-[#F4F4F5] border border-[rgba(245,158,11,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Увімкнено
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...settings, showDefectsChart: false })}
+                  aria-pressed={!settings.showDefectsChart}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                    !settings.showDefectsChart
+                      ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Вимкнено
+                </button>
+              </div>
+            </div>
+
+            {/* 6. Векторний графік суми */}
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#F4F4F5]">
+                <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
+                <span>Векторний графік суми (₴)</span>
+              </span>
+              <div
+                role="group"
+                aria-label="Відображення графіка суми"
+                className="grid grid-cols-2 bg-[#090A0D] border border-[#1E212B] rounded-[8px] p-0.5 gap-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...settings, showAmountChart: true })}
+                  aria-pressed={settings.showAmountChart}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] ${
+                    settings.showAmountChart
+                      ? 'bg-[rgba(16,185,129,0.14)] text-[#F4F4F5] border border-[rgba(16,185,129,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Увімкнено
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...settings, showAmountChart: false })}
+                  aria-pressed={!settings.showAmountChart}
+                  className={`px-3 py-1.5 text-[12px] font-medium rounded-[6px] text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] ${
+                    !settings.showAmountChart
+                      ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Вимкнено
                 </button>
               </div>
             </div>

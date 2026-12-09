@@ -84,6 +84,8 @@ export interface AppSettings {
   workFolderTemplates: WorkFolderTemplate[];
   lastWorkFolderTemplateId: string;
   openCreatedWorkFolder: boolean;
+  showDefectsChart: boolean;
+  showAmountChart: boolean;
 }
 
 export interface ChartBucket {

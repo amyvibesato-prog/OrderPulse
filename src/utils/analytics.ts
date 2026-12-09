@@ -35,6 +35,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   ],
   lastWorkFolderTemplateId: 'default',
   openCreatedWorkFolder: false,
+  showDefectsChart: true,
+  showAmountChart: true,
 };
 
 const UK_MONTHS_NOMINATIVE = [

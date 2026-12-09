@@ -20,12 +20,16 @@ interface ProductivityChartProps {
   hasData: boolean;
   isLoading: boolean;
   compact?: boolean;
+  showDefectsChart?: boolean;
+  showAmountChart?: boolean;
   onSelectBucket: (key: string | null) => void;
   onDrillDownDay: (isoDate: string) => void;
   onClearFocusedDay: () => void;
   onPrevMonth?: () => void;
   onNextMonth?: () => void;
   onResetMonth?: () => void;
+  onToggleDefectsChart?: () => void;
+  onToggleAmountChart?: () => void;
 }
 
 interface Point {
@@ -130,12 +134,16 @@ export function ProductivityChart({
   hasData,
   isLoading,
   compact = false,
+  showDefectsChart = true,
+  showAmountChart = true,
   onSelectBucket,
   onDrillDownDay,
   onClearFocusedDay,
   onPrevMonth,
   onNextMonth,
   onResetMonth,
+  onToggleDefectsChart,
+  onToggleAmountChart,
 }: ProductivityChartProps) {
   const gradientId = useId();
   const defectGradientId = useId();
@@ -167,7 +175,7 @@ export function ProductivityChart({
   }, []);
 
   useEffect(() => {
-    if (compact) return;
+    if (compact || !showAmountChart) return;
     const el = amountContainerRef.current;
     if (!el) return;
 
@@ -185,7 +193,7 @@ export function ProductivityChart({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [compact]);
+  }, [compact, showAmountChart]);
 
   // Reset hover when buckets change
   useEffect(() => {
@@ -207,8 +215,9 @@ export function ProductivityChart({
       ) / 100,
     [buckets]
   );
-  const totalActivity = totalValue + totalDefects;
+  const totalActivity = totalValue + (showDefectsChart ? totalDefects : 0);
   const hasDefectsInBuckets = totalDefects > 0;
+  const showDefectsSeries = showDefectsChart && hasDefectsInBuckets;
   const hasAmountInBuckets = totalOrdersAmount > 0;
 
   const padding = compact
@@ -221,10 +230,10 @@ export function ProductivityChart({
   const maxBucketVal = useMemo(
     () =>
       buckets.reduce(
-        (max, b) => Math.max(max, b.value, b.defectsCount),
+        (max, b) => Math.max(max, b.value, showDefectsChart ? b.defectsCount : 0),
         0
       ),
-    [buckets]
+    [buckets, showDefectsChart]
   );
   const yMax = computeNiceYMax(maxBucketVal);
 
@@ -265,17 +274,17 @@ export function ProductivityChart({
   }, [points, linePath, baselineY]);
 
   const defectLinePath = useMemo(
-    () => (hasDefectsInBuckets ? buildSmoothSvgPath(defectPoints) : ''),
-    [hasDefectsInBuckets, defectPoints]
+    () => (showDefectsSeries ? buildSmoothSvgPath(defectPoints) : ''),
+    [showDefectsSeries, defectPoints]
   );
   const defectAreaPath = useMemo(() => {
-    if (!hasDefectsInBuckets || defectPoints.length < 2) return '';
+    if (!showDefectsSeries || defectPoints.length < 2) return '';
     const first = defectPoints[0];
     const last = defectPoints[defectPoints.length - 1];
     return `${defectLinePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(
       2
     )} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
-  }, [hasDefectsInBuckets, defectPoints, defectLinePath, baselineY]);
+  }, [showDefectsSeries, defectPoints, defectLinePath, baselineY]);
 
   const yTicks = useMemo(() => {
     return [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
@@ -480,15 +489,64 @@ export function ProductivityChart({
                 <X className="w-3 h-3" />
               </button>
             )}
-            <div className="flex items-center gap-3 text-[12px] text-[#8E95A5] whitespace-nowrap">
-              <span className="inline-flex items-center gap-1.5">
+            <div className="flex items-center gap-2 text-[12px] text-[#8E95A5] whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5">
                 <span className="w-2 h-2 rounded-full bg-[#06B6D4] shrink-0" />
-                <span>Закриті замовлення</span>
+                <span>Замовлення</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>Брак</span>
-              </span>
+              {onToggleDefectsChart ? (
+                <button
+                  type="button"
+                  onClick={onToggleDefectsChart}
+                  aria-pressed={showDefectsChart}
+                  title={
+                    showDefectsChart
+                      ? 'Вимкнути графік браку'
+                      : 'Увімкнути графік браку'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                    showDefectsChart
+                      ? 'bg-[rgba(245,158,11,0.1)] border-[rgba(245,158,11,0.3)] text-[#E4E4E7] hover:bg-[rgba(245,158,11,0.16)]'
+                      : 'bg-[#090A0D] border-[#1E212B] text-[#6B7280] hover:text-[#9CA3AF] line-through'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
+                      showDefectsChart ? 'bg-[#F59E0B]' : 'bg-[#F59E0B]/30'
+                    }`}
+                  />
+                  <span>Брак</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0" />
+                  <span>Брак</span>
+                </span>
+              )}
+              {onToggleAmountChart && (
+                <button
+                  type="button"
+                  onClick={onToggleAmountChart}
+                  aria-pressed={showAmountChart}
+                  title={
+                    showAmountChart
+                      ? 'Вимкнути графік суми'
+                      : 'Увімкнути графік суми'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] ${
+                    showAmountChart
+                      ? 'bg-[rgba(16,185,129,0.1)] border-[rgba(16,185,129,0.3)] text-[#E4E4E7] hover:bg-[rgba(16,185,129,0.16)]'
+                      : 'bg-[#090A0D] border-[#1E212B] text-[#6B7280] hover:text-[#9CA3AF] line-through'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 transition-opacity ${
+                      showAmountChart ? 'bg-[#10B981]' : 'bg-[#10B981]/30'
+                    }`}
+                  />
+                  <span>Сума (₴)</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -497,7 +555,11 @@ export function ProductivityChart({
       <div
         ref={containerRef}
         className={`relative select-none ${
-          compact ? 'flex-1 min-h-0' : 'flex-[1.55] min-h-[175px] mt-3'
+          compact
+            ? 'flex-1 min-h-0'
+            : showAmountChart
+            ? 'flex-[1.55] min-h-[175px] mt-3'
+            : 'flex-1 min-h-[220px] mt-3'
         }`}
         onMouseLeave={() => setHoveredIdx(null)}
       >
@@ -569,9 +631,9 @@ export function ProductivityChart({
                 <g>
                   {buckets[0].value > 0 && (
                     <rect
-                      x={hasDefectsInBuckets ? points[0].x - 42 : points[0].x - 28}
+                      x={showDefectsSeries ? points[0].x - 42 : points[0].x - 28}
                       y={points[0].y}
-                      width={hasDefectsInBuckets ? 38 : 56}
+                      width={showDefectsSeries ? 38 : 56}
                       height={Math.max(2, baselineY - points[0].y)}
                       rx={5}
                       fill={`url(#${gradientId})`}
@@ -579,7 +641,7 @@ export function ProductivityChart({
                       strokeWidth={1.5}
                     />
                   )}
-                  {hasDefectsInBuckets && defectPoints[0] && (
+                  {showDefectsSeries && defectPoints[0] && (
                     <rect
                       x={buckets[0].value > 0 ? defectPoints[0].x + 4 : defectPoints[0].x - 28}
                       y={defectPoints[0].y}
@@ -682,7 +744,7 @@ export function ProductivityChart({
                     stroke="#06B6D4"
                     strokeWidth={2.5}
                   />
-                  {hasDefectsInBuckets && defectPoints[pinnedIdx] && (
+                  {showDefectsSeries && defectPoints[pinnedIdx] && (
                     <>
                       <circle
                         cx={defectPoints[pinnedIdx].x}
@@ -728,7 +790,7 @@ export function ProductivityChart({
                     stroke="#06B6D4"
                     strokeWidth={2.5}
                   />
-                  {hasDefectsInBuckets && activeDefectPoint && (
+                  {showDefectsSeries && activeDefectPoint && (
                     <>
                       <circle
                         cx={activeDefectPoint.x}
@@ -885,7 +947,7 @@ export function ProductivityChart({
       </div>
 
       {/* Dedicated Green Vector Revenue Chart (same screen, below orders/defects) */}
-      {!compact && (
+      {!compact && showAmountChart && (
         <div className="mt-3 pt-3 border-t border-[#181B23] flex-1 min-h-[125px] flex flex-col">
           <div className="flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#D4D4D8]">

@@ -52,6 +52,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   workFolderTemplates: cloneDefaultWorkFolderTemplates(),
   lastWorkFolderTemplateId: 'default',
   openCreatedWorkFolder: false,
+  showDefectsChart: true,
+  showAmountChart: true,
 };
 
 function sanitizeHeaderList(value: unknown, fallback: string[]): string[] {
@@ -189,6 +191,14 @@ export function loadAppSettings(): AppSettings {
       workFolderTemplates: templates,
       lastWorkFolderTemplateId: lastId,
       openCreatedWorkFolder: Boolean(parsed.openCreatedWorkFolder),
+      showDefectsChart:
+        typeof parsed.showDefectsChart === 'boolean'
+          ? parsed.showDefectsChart
+          : DEFAULT_APP_SETTINGS.showDefectsChart,
+      showAmountChart:
+        typeof parsed.showAmountChart === 'boolean'
+          ? parsed.showAmountChart
+          : DEFAULT_APP_SETTINGS.showAmountChart,
     };
   } catch {
     return buildDefaults();

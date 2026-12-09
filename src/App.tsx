@@ -619,6 +619,28 @@ export default function App() {
     setShowDefectsOnly((prev) => !prev);
   }, []);
 
+  const handleToggleDefectsChart = useCallback(() => {
+    setSettings((prev) => {
+      const next: AppSettings = {
+        ...prev,
+        showDefectsChart: !prev.showDefectsChart,
+      };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleAmountChart = useCallback(() => {
+    setSettings((prev) => {
+      const next: AppSettings = {
+        ...prev,
+        showAmountChart: !prev.showAmountChart,
+      };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
   const handleScopeChange = useCallback((scope: ListScope) => {
     setListScope(scope);
     if (scope === 'all') {
@@ -794,12 +816,16 @@ export default function App() {
               hasMissingTimestamps={analytics.hasMissingTimestamps}
               hasData={days.length > 0}
               isLoading={isLoading}
+              showDefectsChart={settings.showDefectsChart}
+              showAmountChart={settings.showAmountChart}
               onSelectBucket={handleSelectBucket}
               onDrillDownDay={handleDrillDownDay}
               onClearFocusedDay={handleClearFocusedDay}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
               onResetMonth={handleResetMonth}
+              onToggleDefectsChart={handleToggleDefectsChart}
+              onToggleAmountChart={handleToggleAmountChart}
             />
 
             <OrdersListPanel

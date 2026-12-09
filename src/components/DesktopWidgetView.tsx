@@ -258,6 +258,7 @@ export function DesktopWidgetView({
             hasMissingTimestamps={analytics.hasMissingTimestamps}
             hasData={days.length > 0}
             isLoading={isLoading}
+            showDefectsChart={settings.showDefectsChart}
             onSelectBucket={() => {}}
             onDrillDownDay={() => {}}
             onClearFocusedDay={() => {}}
