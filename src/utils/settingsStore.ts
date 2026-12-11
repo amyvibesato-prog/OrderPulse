@@ -54,6 +54,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   openCreatedWorkFolder: false,
   showDefectsChart: true,
   showAmountChart: true,
+  promptAmountOnCapture: true,
 };
 
 function sanitizeHeaderList(value: unknown, fallback: string[]): string[] {
@@ -199,6 +200,10 @@ export function loadAppSettings(): AppSettings {
         typeof parsed.showAmountChart === 'boolean'
           ? parsed.showAmountChart
           : DEFAULT_APP_SETTINGS.showAmountChart,
+      promptAmountOnCapture:
+        typeof parsed.promptAmountOnCapture === 'boolean'
+          ? parsed.promptAmountOnCapture
+          : DEFAULT_APP_SETTINGS.promptAmountOnCapture,
     };
   } catch {
     return buildDefaults();

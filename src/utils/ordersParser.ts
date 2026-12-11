@@ -230,6 +230,22 @@ export function parseAmountLine(line: string): number | null {
   return Math.round(val * 100) / 100;
 }
 
+export function parseNoteLine(line: string): string | null {
+  const trimmed = stripMarkdownFormatting(line);
+  const match = trimmed.match(/^нотатка\s*:\s*(.+)$/i);
+  if (!match) return null;
+  const text = match[1].trim();
+  return text.length > 0 ? text : null;
+}
+
+export function parseExtraPathLine(line: string): string | null {
+  const trimmed = stripMarkdownFormatting(line);
+  const match = trimmed.match(/^дод\.\s*шлях\s*:\s*(.+)$/i);
+  if (!match) return null;
+  const cleaned = cleanNetworkPathLine(match[1]);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export function formatCurrencyUah(amount: number): string {
   const rounded = Math.round(amount * 100) / 100;
   const hasDecimals = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
@@ -401,6 +417,8 @@ export function parseOrderDayMarkdown(
             time: parsed.time,
             networkPath: null,
             amount: null,
+            note: null,
+            extraPath: null,
             isDefect: false,
           };
           currentUnknownHeading.warning.candidateEntries?.push(candidateEntry);
@@ -429,6 +447,8 @@ export function parseOrderDayMarkdown(
         time: parsed.time,
         networkPath: null,
         amount: null,
+        note: null,
+        extraPath: null,
         isDefect,
       };
 
@@ -468,6 +488,20 @@ export function parseOrderDayMarkdown(
       const parsedAmount = parseAmountLine(trimmed);
       if (parsedAmount !== null) {
         currentEntry.amount = parsedAmount;
+        expectingNetworkPath = false;
+        continue;
+      }
+      const parsedNote = parseNoteLine(trimmed);
+      if (parsedNote !== null) {
+        currentEntry.note = currentEntry.note
+          ? `${currentEntry.note}\n${parsedNote}`
+          : parsedNote;
+        expectingNetworkPath = false;
+        continue;
+      }
+      const parsedExtraPath = parseExtraPathLine(trimmed);
+      if (parsedExtraPath !== null) {
+        currentEntry.extraPath = parsedExtraPath;
         expectingNetworkPath = false;
         continue;
       }

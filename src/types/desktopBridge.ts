@@ -84,6 +84,14 @@ export type OrderEntryMutation =
       amount: number | null;
     }
   | {
+      action: 'set-note';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      note: string | null;
+      extraPath: string | null;
+    }
+  | {
       action: 'edit';
       fileName: string;
       lineNumber?: number;

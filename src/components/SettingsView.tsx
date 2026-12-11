@@ -349,7 +349,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.8.0
+                v1.9.0
               </span>
             </div>
           </div>
@@ -695,6 +695,53 @@ export function SettingsView({
                   aria-pressed={!settings.quickCaptureEnabled}
                   className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
                     !settings.quickCaptureEnabled
+                      ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Вимкнено
+                </button>
+              </div>
+            </div>
+
+            {/* Toggle 1b: Prompt for amount on quick capture */}
+            <div className="flex items-center justify-between gap-4 bg-[#090A0D] border border-[#181B23] rounded-[8px] px-4 py-3 flex-wrap">
+              <div className="min-w-0 space-y-1">
+                <div className="text-[13px] font-medium text-[#F4F4F5]">
+                  Запитувати суму при додаванні замовлення / браку
+                </div>
+                <p className="text-[11.5px] text-[#8E95A5] leading-snug">
+                  Показувати окремий крок для вводу суми (₴) у вікні швидкого додавання. Якщо вимкнено — записи додаються одразу без вікна сум.
+                </p>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Запитувати суму при додаванні"
+                className="inline-flex items-center bg-[#0E1014] border border-[#1E212B] rounded-[8px] p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...settings, promptAmountOnCapture: true })
+                  }
+                  aria-pressed={settings.promptAmountOnCapture}
+                  className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
+                    settings.promptAmountOnCapture
+                      ? 'bg-[rgba(16,185,129,0.14)] text-[#F4F4F5] border border-[rgba(16,185,129,0.35)]'
+                      : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
+                  }`}
+                >
+                  Увімкнено
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...settings, promptAmountOnCapture: false })
+                  }
+                  aria-pressed={!settings.promptAmountOnCapture}
+                  className={`px-3 py-1 text-[12px] font-medium rounded-[6px] transition-colors ${
+                    !settings.promptAmountOnCapture
                       ? 'bg-[#151820] text-[#F4F4F5] border border-[#262B38]'
                       : 'text-[#8E95A5] hover:text-[#F4F4F5] border border-transparent'
                   }`}

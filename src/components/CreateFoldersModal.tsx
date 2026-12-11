@@ -44,6 +44,7 @@ export function CreateFoldersModal({
   const [selectedId, setSelectedId] = useState<string>(initialTemplateId);
   const [withDate, setWithDate] = useState(true);
   const [dateValue, setDateValue] = useState(() => getTodayDdMmYy());
+  const [disabledFolders, setDisabledFolders] = useState<Set<string>>(() => new Set());
   const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeTemplate = useMemo(() => {
@@ -65,6 +66,7 @@ export function CreateFoldersModal({
     setSelectedId(tpl?.id ?? 'default');
     setWithDate(tpl ? tpl.withDateByDefault : true);
     setDateValue(getTodayDdMmYy());
+    setDisabledFolders(new Set());
     const t = window.setTimeout(() => {
       if (tpl ? tpl.withDateByDefault : true) {
         dateInputRef.current?.focus();
@@ -91,6 +93,7 @@ export function CreateFoldersModal({
   const handleChooseTemplate = (tpl: WorkFolderTemplate) => {
     setSelectedId(tpl.id);
     setWithDate(tpl.withDateByDefault);
+    setDisabledFolders(new Set());
     onSelectTemplate(tpl.id);
     if (tpl.withDateByDefault) {
       window.setTimeout(() => {
@@ -100,18 +103,33 @@ export function CreateFoldersModal({
     }
   };
 
+  const toggleSubfolder = (sub: string) => {
+    setDisabledFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(sub)) {
+        next.delete(sub);
+      } else {
+        next.add(sub);
+      }
+      return next;
+    });
+  };
+
+  const selectedFolders = activeTemplate.folders.filter(
+    (sub) => !disabledFolders.has(sub)
+  );
+
   const trimmedDate = dateValue.trim();
   const canSubmit =
     !isSubmitting &&
-    activeTemplate.folders.length > 0 &&
-    (!withDate || trimmedDate.length > 0);
+    (withDate ? trimmedDate.length > 0 : selectedFolders.length > 0);
 
   const handleSubmit = () => {
     if (!canSubmit) return;
     onConfirm(
       payload.basePath,
       withDate ? trimmedDate : null,
-      activeTemplate.folders,
+      selectedFolders,
       openAfterCreate
     );
   };
@@ -252,25 +270,48 @@ export function CreateFoldersModal({
           </div>
         )}
 
-        {/* Subfolders preview */}
+        {/* Subfolders toggle chips */}
         <div className="space-y-1.5">
-          <span className="text-[11.5px] text-[#8E95A5]">
-            Будуть створені підпапки ({activeTemplate.name}):
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] text-[#8E95A5]">
+              Будуть створені підпапки ({activeTemplate.name}):
+            </span>
+            {activeTemplate.folders.length > 0 && (
+              <span className="text-[11px] font-mono-tabular text-[#6B7280]">
+                {selectedFolders.length}/{activeTemplate.folders.length}
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {activeTemplate.folders.length === 0 ? (
               <span className="text-[11.5px] text-[#6B7280] italic">
                 У шаблоні немає підпапок
               </span>
             ) : (
-              activeTemplate.folders.map((sub) => (
-                <span
-                  key={sub}
-                  className="px-2 py-0.5 rounded-[5px] bg-[#151820] border border-[#262B38] text-[11.5px] font-mono text-[#D4D4D8]"
-                >
-                  {sub}
-                </span>
-              ))
+              activeTemplate.folders.map((sub) => {
+                const enabled = !disabledFolders.has(sub);
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => toggleSubfolder(sub)}
+                    aria-pressed={enabled}
+                    title={
+                      enabled
+                        ? `Натисніть, щоб не створювати «${sub}»`
+                        : `Натисніть, щоб увімкнути «${sub}»`
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-mono border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                      enabled
+                        ? 'bg-[rgba(6,182,212,0.14)] border-[rgba(6,182,212,0.4)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)]'
+                        : 'bg-[#090A0D] border-[#1E212B] text-[#6B7280] line-through hover:text-[#9CA3AF] hover:border-[#262B38]'
+                    }`}
+                  >
+                    {enabled && <Check className="w-3 h-3 text-[#06B6D4] shrink-0" />}
+                    <span>{sub}</span>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

@@ -23,6 +23,19 @@ export function formatAmountForMarkdown(amount: number): string {
   return `Сума: ${rounded} ₴`;
 }
 
+export function formatNoteForMarkdown(note: string): string {
+  const normalized = note
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' · ');
+  return `Нотатка: ${normalized}`;
+}
+
+export function formatExtraPathForMarkdown(extraPath: string): string {
+  return `Дод. шлях: ${extraPath.trim()}`;
+}
+
 export function buildCapturedOrderEntries(
   folderPath: string,
   modTime: string,
@@ -185,6 +198,14 @@ export type EntryMutationRequest =
       amount: number | null;
     }
   | {
+      action: 'set-note';
+      fileName: string;
+      lineNumber?: number;
+      rawTitle: string;
+      note: string | null;
+      extraPath: string | null;
+    }
+  | {
       action: 'edit';
       fileName: string;
       lineNumber?: number;
@@ -207,6 +228,16 @@ function isEntryHeadingLine(trimmed: string): boolean {
 function isAmountMarkdownLine(trimmed: string): boolean {
   const stripped = trimmed.replace(/\*\*/g, '').replace(/__/g, '').trim();
   return /^сума\s*[:\-–—]\s*[\d\s.,]+\s*(?:₴|грн\.?)?$/i.test(stripped);
+}
+
+function isNoteMarkdownLine(trimmed: string): boolean {
+  const stripped = trimmed.replace(/\*\*/g, '').replace(/__/g, '').trim();
+  return /^нотатка\s*:/i.test(stripped);
+}
+
+function isExtraPathMarkdownLine(trimmed: string): boolean {
+  const stripped = trimmed.replace(/\*\*/g, '').replace(/__/g, '').trim();
+  return /^дод\.\s*шлях\s*:/i.test(stripped);
 }
 
 function findEntryHeaderIndex(
@@ -262,11 +293,17 @@ export function mutateOrderEntryInMarkdown(
   // Locate non-empty body lines inside [headerIdx + 1 .. blockEndIdx)
   let pathLineIdx = -1;
   let amountLineIdx = -1;
+  const noteLineIndices: number[] = [];
+  let extraPathLineIdx = -1;
   for (let i = headerIdx + 1; i < blockEndIdx; i += 1) {
     const t = lines[i].trim();
     if (!t || t === '---' || t === '***') continue;
     if (isAmountMarkdownLine(t)) {
       if (amountLineIdx === -1) amountLineIdx = i;
+    } else if (isNoteMarkdownLine(t)) {
+      noteLineIndices.push(i);
+    } else if (isExtraPathMarkdownLine(t)) {
+      if (extraPathLineIdx === -1) extraPathLineIdx = i;
     } else if (pathLineIdx === -1) {
       pathLineIdx = i;
     }
@@ -298,6 +335,54 @@ export function mutateOrderEntryInMarkdown(
     return { ok: true, content: nextLines.join(eol) };
   }
 
+  if (mutation.action === 'set-note') {
+    const cleanNote = mutation.note
+      ? mutation.note
+          .split(/\r?\n/)
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+    const cleanExtraPath = mutation.extraPath?.trim() || '';
+
+    const toRemove = new Set<number>(noteLineIndices);
+    if (extraPathLineIdx !== -1) toRemove.add(extraPathLineIdx);
+
+    const blockBody: string[] = [];
+    for (let i = headerIdx + 1; i < blockEndIdx; i += 1) {
+      if (!toRemove.has(i)) {
+        blockBody.push(lines[i]);
+      }
+    }
+
+    // Separate trailing blank lines so new note/extraPath sit above them
+    let trailingBlankCount = 0;
+    while (
+      blockBody.length > 0 &&
+      blockBody[blockBody.length - 1].trim() === ''
+    ) {
+      blockBody.pop();
+      trailingBlankCount += 1;
+    }
+
+    if (cleanNote) {
+      blockBody.push(formatNoteForMarkdown(cleanNote));
+    }
+    if (cleanExtraPath) {
+      blockBody.push(formatExtraPathForMarkdown(cleanExtraPath));
+    }
+    for (let b = 0; b < trailingBlankCount; b += 1) {
+      blockBody.push('');
+    }
+
+    const nextLines = [
+      ...lines.slice(0, headerIdx + 1),
+      ...blockBody,
+      ...lines.slice(blockEndIdx),
+    ];
+    return { ok: true, content: nextLines.join(eol) };
+  }
+
   // action === 'edit'
   const cleanTitle = mutation.newTitle.trim();
   if (!cleanTitle) {
@@ -319,6 +404,12 @@ export function mutateOrderEntryInMarkdown(
   const rebuiltBlock: string[] = [`${hashes} ${cleanTitle}`];
   if (cleanPath) rebuiltBlock.push(cleanPath);
   if (hasAmount) rebuiltBlock.push(formatAmountForMarkdown(mutation.newAmount!));
+  for (const noteIdx of noteLineIndices) {
+    rebuiltBlock.push(lines[noteIdx]);
+  }
+  if (extraPathLineIdx !== -1) {
+    rebuiltBlock.push(lines[extraPathLineIdx]);
+  }
   for (let b = 0; b < trailingBlankCount; b += 1) {
     rebuiltBlock.push('');
   }

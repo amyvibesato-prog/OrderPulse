@@ -10,6 +10,8 @@ export interface OrderEntry {
   time: string | null;
   networkPath: string | null;
   amount: number | null;
+  note: string | null;
+  extraPath: string | null;
   isDefect: boolean;
 }
 
@@ -86,6 +88,7 @@ export interface AppSettings {
   openCreatedWorkFolder: boolean;
   showDefectsChart: boolean;
   showAmountChart: boolean;
+  promptAmountOnCapture: boolean;
 }
 
 export interface ChartBucket {

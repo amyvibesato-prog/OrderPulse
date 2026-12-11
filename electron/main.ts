@@ -1387,19 +1387,23 @@ function registerIpcHandlers(): void {
             })
             .filter((segments) => segments.length > 0)
         : [];
-      if (cleanSubfolderPaths.length === 0) {
-        return { ok: false, error: 'Список підпапок порожній.' };
-      }
-
       const cleanDate =
         typeof dateSubfolder === 'string'
           ? dateSubfolder.trim().replace(/[<>:"/\\|?*]/g, '')
           : '';
+      if (cleanSubfolderPaths.length === 0 && !cleanDate) {
+        return { ok: false, error: 'Оберіть хоча б одну підпапку або вкажіть папку дати.' };
+      }
+
       const targetRoot = cleanDate ? path.join(cleanBase, cleanDate) : cleanBase;
 
       try {
-        for (const segments of cleanSubfolderPaths) {
-          await fs.mkdir(path.join(targetRoot, ...segments), { recursive: true });
+        if (cleanSubfolderPaths.length === 0) {
+          await fs.mkdir(targetRoot, { recursive: true });
+        } else {
+          for (const segments of cleanSubfolderPaths) {
+            await fs.mkdir(path.join(targetRoot, ...segments), { recursive: true });
+          }
         }
         if (openAfterCreate) {
           void shell.openPath(targetRoot);

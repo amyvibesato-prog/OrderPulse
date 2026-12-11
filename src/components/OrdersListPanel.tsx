@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Search, StickyNote, X } from 'lucide-react';
 import type { OrderEntryMutation } from '../types/desktopBridge';
 import type {
   ChartBucket,
@@ -280,7 +280,9 @@ export function OrdersListPanel({
               entry.orderNumber.toLowerCase().includes(normalizedQuery) ||
               entry.rawTitle.toLowerCase().includes(normalizedQuery) ||
               entry.client.toLowerCase().includes(normalizedQuery) ||
-              (entry.networkPath ? entry.networkPath.toLowerCase().includes(normalizedQuery) : false)
+              (entry.networkPath ? entry.networkPath.toLowerCase().includes(normalizedQuery) : false) ||
+              (entry.note ? entry.note.toLowerCase().includes(normalizedQuery) : false) ||
+              (entry.extraPath ? entry.extraPath.toLowerCase().includes(normalizedQuery) : false)
             );
           });
         }
@@ -690,93 +692,152 @@ export function OrdersListPanel({
                     if (row.kind === 'single') {
                       const { entry, badgeLabel } = row;
                       const isCopied = copiedId === entry.id;
+                      const isExtraCopied = copiedId === `${entry.id}-extra`;
+                      const hasNoteBlock = Boolean(entry.note || entry.extraPath);
                       return (
                         <div
                           key={row.key}
                           onContextMenu={(e) => openEntryContextMenu(e, entry)}
-                          className="flex items-center gap-3 py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150"
+                          className="py-2 px-1.5 -mx-1.5 rounded-[6px] hover:bg-[#151820]/60 transition-colors duration-150"
                         >
-                          <span
-                            className={`font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] border shrink-0 ${
-                              showDefectsOnly
-                                ? 'bg-[rgba(217,119,6,0.12)] border-[rgba(217,119,6,0.35)] text-[#FBBF24]'
-                                : 'bg-[rgba(6,182,212,0.08)] border-[rgba(6,182,212,0.22)] text-[#E4E4E7]'
-                            }`}
-                          >
-                            <HighlightText text={badgeLabel} query={trimmedQuery} />
-                          </span>
-
-                          <span
-                            className="text-[13px] font-medium text-[#F4F4F5] truncate min-w-[80px] max-w-[140px] shrink-0"
-                            title={entry.client || entry.rawTitle}
-                          >
-                            {entry.client ? (
-                              <HighlightText text={entry.client} query={trimmedQuery} />
-                            ) : (
-                              <span className="text-[#6B7280]">—</span>
-                            )}
-                          </span>
-
-                          <span
-                            className="flex-1 min-w-0 font-mono text-[11.5px] text-[#6B7280] truncate"
-                            title={entry.networkPath ?? undefined}
-                          >
-                            {entry.networkPath ? (
-                              <HighlightText
-                                text={entry.networkPath}
-                                query={trimmedQuery}
-                              />
-                            ) : (
-                              ''
-                            )}
-                          </span>
-
-                          {entry.amount !== null && (
+                          <div className="flex items-center gap-3">
                             <span
-                              className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
-                                entry.isDefect
-                                  ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
-                                  : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                              className={`font-mono-tabular text-[11.5px] font-medium px-2 py-0.5 rounded-[5px] border shrink-0 ${
+                                showDefectsOnly
+                                  ? 'bg-[rgba(217,119,6,0.12)] border-[rgba(217,119,6,0.35)] text-[#FBBF24]'
+                                  : 'bg-[rgba(6,182,212,0.08)] border-[rgba(6,182,212,0.22)] text-[#E4E4E7]'
                               }`}
                             >
-                              {formatCurrencyUah(entry.amount)}
+                              <HighlightText text={badgeLabel} query={trimmedQuery} />
                             </span>
-                          )}
 
-                          {entry.time && (
-                            <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
-                              {formatTimeDisplay(entry.time, timeFormat)}
+                            <span
+                              className="text-[13px] font-medium text-[#F4F4F5] truncate min-w-[80px] max-w-[140px] shrink-0"
+                              title={entry.client || entry.rawTitle}
+                            >
+                              {entry.client ? (
+                                <HighlightText text={entry.client} query={trimmedQuery} />
+                              ) : (
+                                <span className="text-[#6B7280]">—</span>
+                              )}
                             </span>
-                          )}
 
-                          {entry.networkPath && (
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {onOpenPath && (
+                            <span
+                              className="flex-1 min-w-0 font-mono text-[11.5px] text-[#6B7280] truncate"
+                              title={entry.networkPath ?? undefined}
+                            >
+                              {entry.networkPath ? (
+                                <HighlightText
+                                  text={entry.networkPath}
+                                  query={trimmedQuery}
+                                />
+                              ) : (
+                                ''
+                              )}
+                            </span>
+
+                            {entry.amount !== null && (
+                              <span
+                                className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                  entry.isDefect
+                                    ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                    : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                                }`}
+                              >
+                                {formatCurrencyUah(entry.amount)}
+                              </span>
+                            )}
+
+                            {entry.time && (
+                              <span className="font-mono-tabular text-[11.5px] text-[#8E95A5] shrink-0">
+                                {formatTimeDisplay(entry.time, timeFormat)}
+                              </span>
+                            )}
+
+                            {entry.networkPath && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {onOpenPath && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenPath(entry.networkPath!)}
+                                    title="Відкрити папку в Провіднику"
+                                    aria-label="Відкрити папку в Провіднику"
+                                    className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                                  >
+                                    <FolderOpen className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => onOpenPath(entry.networkPath!)}
-                                  title="Відкрити папку в Провіднику"
-                                  aria-label="Відкрити папку в Провіднику"
+                                  onClick={() =>
+                                    handleCopyPath(entry.id, entry.networkPath!)
+                                  }
+                                  title="Копіювати мережевий шлях"
+                                  aria-label="Копіювати мережевий шлях"
                                   className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
                                 >
-                                  <FolderOpen className="w-3.5 h-3.5" />
+                                  {isCopied ? (
+                                    <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {hasNoteBlock && (
+                            <div className="mt-1.5 ml-1 pl-2.5 border-l-2 border-[#A78BFA]/40 space-y-1">
+                              {entry.note && (
+                                <div className="flex items-start gap-1.5 text-[11.5px] text-[#C4B5FD]">
+                                  <StickyNote className="w-3 h-3 text-[#A78BFA] shrink-0 mt-0.5" />
+                                  <span className="leading-snug break-words">
+                                    <HighlightText text={entry.note} query={trimmedQuery} />
+                                  </span>
+                                </div>
                               )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyPath(entry.id, entry.networkPath!)
-                                }
-                                title="Копіювати мережевий шлях"
-                                aria-label="Копіювати мережевий шлях"
-                                className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
-                              >
-                                {isCopied ? (
-                                  <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                              {entry.extraPath && (
+                                <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8E95A5]">
+                                  <span className="text-[#6B7280] shrink-0">Дод. шлях:</span>
+                                  <span
+                                    title={entry.extraPath}
+                                    className="truncate flex-1 min-w-0 text-[#A1A1AA]"
+                                  >
+                                    <HighlightText
+                                      text={entry.extraPath}
+                                      query={trimmedQuery}
+                                    />
+                                  </span>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {onOpenPath && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenPath(entry.extraPath!)}
+                                        title="Відкрити додатковий шлях у Провіднику"
+                                        aria-label="Відкрити додатковий шлях у Провіднику"
+                                        className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
+                                      >
+                                        <FolderOpen className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopyPath(`${entry.id}-extra`, entry.extraPath!)
+                                      }
+                                      title="Копіювати додатковий шлях"
+                                      aria-label="Копіювати додатковий шлях"
+                                      className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
+                                    >
+                                      {isExtraCopied ? (
+                                        <Check className="w-3 h-3 text-[#A78BFA]" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -903,85 +964,144 @@ export function OrdersListPanel({
                           <div className="pl-6 pb-1.5 space-y-1">
                             {row.entries.map((sub) => {
                               const isSubCopied = copiedId === sub.id;
+                              const isSubExtraCopied = copiedId === `${sub.id}-extra`;
+                              const hasSubNoteBlock = Boolean(sub.note || sub.extraPath);
                               return (
                                 <div
                                   key={sub.id}
                                   onContextMenu={(e) => openEntryContextMenu(e, sub)}
-                                  className="flex items-center gap-2.5 py-1 px-2 rounded-[5px] bg-[#090A0D] border border-[#181B23]"
+                                  className="py-1 px-2 rounded-[5px] bg-[#090A0D] border border-[#181B23]"
                                 >
-                                  <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
-                                    <HighlightText
-                                      text={formatOrderCode(sub)}
-                                      query={trimmedQuery}
-                                    />
-                                  </span>
-                                  <span className="text-[12px] text-[#D4D4D8] truncate max-w-[120px] shrink-0">
-                                    {sub.client ? (
-                                      <HighlightText
-                                        text={sub.client}
-                                        query={trimmedQuery}
-                                      />
-                                    ) : (
-                                      '—'
-                                    )}
-                                  </span>
-                                  <span
-                                    className="flex-1 min-w-0 font-mono text-[11px] text-[#6B7280] truncate"
-                                    title={sub.networkPath ?? undefined}
-                                  >
-                                    {sub.networkPath ? (
-                                      <HighlightText
-                                        text={sub.networkPath}
-                                        query={trimmedQuery}
-                                      />
-                                    ) : (
-                                      ''
-                                    )}
-                                  </span>
-                                  {sub.amount !== null && (
-                                    <span
-                                      className={`font-mono-tabular text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
-                                        sub.isDefect
-                                          ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
-                                          : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
-                                      }`}
-                                    >
-                                      {formatCurrencyUah(sub.amount)}
-                                    </span>
-                                  )}
-                                  {sub.time && (
+                                  <div className="flex items-center gap-2.5">
                                     <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
-                                      {formatTimeDisplay(sub.time, timeFormat)}
+                                      <HighlightText
+                                        text={formatOrderCode(sub)}
+                                        query={trimmedQuery}
+                                      />
                                     </span>
-                                  )}
-                                  {sub.networkPath && (
-                                    <div className="flex items-center gap-0.5 shrink-0">
-                                      {onOpenPath && (
+                                    <span className="text-[12px] text-[#D4D4D8] truncate max-w-[120px] shrink-0">
+                                      {sub.client ? (
+                                        <HighlightText
+                                          text={sub.client}
+                                          query={trimmedQuery}
+                                        />
+                                      ) : (
+                                        '—'
+                                      )}
+                                    </span>
+                                    <span
+                                      className="flex-1 min-w-0 font-mono text-[11px] text-[#6B7280] truncate"
+                                      title={sub.networkPath ?? undefined}
+                                    >
+                                      {sub.networkPath ? (
+                                        <HighlightText
+                                          text={sub.networkPath}
+                                          query={trimmedQuery}
+                                        />
+                                      ) : (
+                                        ''
+                                      )}
+                                    </span>
+                                    {sub.amount !== null && (
+                                      <span
+                                        className={`font-mono-tabular text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                          sub.isDefect
+                                            ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                            : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
+                                        }`}
+                                      >
+                                        {formatCurrencyUah(sub.amount)}
+                                      </span>
+                                    )}
+                                    {sub.time && (
+                                      <span className="font-mono-tabular text-[11px] text-[#8E95A5] shrink-0">
+                                        {formatTimeDisplay(sub.time, timeFormat)}
+                                      </span>
+                                    )}
+                                    {sub.networkPath && (
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        {onOpenPath && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onOpenPath(sub.networkPath!)}
+                                            title="Відкрити папку в Провіднику"
+                                            aria-label="Відкрити папку в Провіднику"
+                                            className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
+                                          >
+                                            <FolderOpen className="w-3 h-3" />
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
-                                          onClick={() => onOpenPath(sub.networkPath!)}
-                                          title="Відкрити папку в Провіднику"
-                                          aria-label="Відкрити папку в Провіднику"
+                                          onClick={() =>
+                                            handleCopyPath(sub.id, sub.networkPath!)
+                                          }
+                                          title="Копіювати мережевий шлях"
+                                          aria-label="Копіювати мережевий шлях"
                                           className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
                                         >
-                                          <FolderOpen className="w-3 h-3" />
+                                          {isSubCopied ? (
+                                            <Check className="w-3 h-3 text-[#06B6D4]" />
+                                          ) : (
+                                            <Copy className="w-3 h-3" />
+                                          )}
                                         </button>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {hasSubNoteBlock && (
+                                    <div className="mt-1 pl-2 border-l-2 border-[#A78BFA]/40 space-y-0.5">
+                                      {sub.note && (
+                                        <div className="flex items-start gap-1.5 text-[11px] text-[#C4B5FD]">
+                                          <StickyNote className="w-3 h-3 text-[#A78BFA] shrink-0 mt-0.5" />
+                                          <span className="leading-snug break-words">
+                                            <HighlightText text={sub.note} query={trimmedQuery} />
+                                          </span>
+                                        </div>
                                       )}
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleCopyPath(sub.id, sub.networkPath!)
-                                        }
-                                        title="Копіювати мережевий шлях"
-                                        aria-label="Копіювати мережевий шлях"
-                                        className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
-                                      >
-                                        {isSubCopied ? (
-                                          <Check className="w-3 h-3 text-[#06B6D4]" />
-                                        ) : (
-                                          <Copy className="w-3 h-3" />
-                                        )}
-                                      </button>
+                                      {sub.extraPath && (
+                                        <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#8E95A5]">
+                                          <span className="text-[#6B7280] shrink-0">Дод. шлях:</span>
+                                          <span
+                                            title={sub.extraPath}
+                                            className="truncate flex-1 min-w-0 text-[#A1A1AA]"
+                                          >
+                                            <HighlightText
+                                              text={sub.extraPath}
+                                              query={trimmedQuery}
+                                            />
+                                          </span>
+                                          <div className="flex items-center gap-0.5 shrink-0">
+                                            {onOpenPath && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onOpenPath(sub.extraPath!)}
+                                                title="Відкрити додатковий шлях у Провіднику"
+                                                aria-label="Відкрити додатковий шлях у Провіднику"
+                                                className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
+                                              >
+                                                <FolderOpen className="w-3 h-3" />
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleCopyPath(`${sub.id}-extra`, sub.extraPath!)
+                                              }
+                                              title="Копіювати додатковий шлях"
+                                              aria-label="Копіювати додатковий шлях"
+                                              className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
+                                            >
+                                              {isSubExtraCopied ? (
+                                                <Check className="w-3 h-3 text-[#A78BFA]" />
+                                              ) : (
+                                                <Copy className="w-3 h-3" />
+                                              )}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
                                     </div>
                                   )}
                                 </div>

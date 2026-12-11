@@ -37,6 +37,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   openCreatedWorkFolder: false,
   showDefectsChart: true,
   showAmountChart: true,
+  promptAmountOnCapture: true,
 };
 
 const UK_MONTHS_NOMINATIVE = [

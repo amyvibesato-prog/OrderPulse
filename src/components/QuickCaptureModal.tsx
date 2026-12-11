@@ -10,12 +10,13 @@ interface QuickCaptureModalProps {
   payload: QuickCapturePayload | null;
   isSubmitting: boolean;
   standalone?: boolean;
+  promptAmountOnCapture?: boolean;
   onConfirm: (target: CaptureTarget, blockText: string) => void;
   onClose: () => void;
 }
 
 type InputMode = 'manual' | 'count';
-type CaptureStep = 'numbers' | 'manual-amounts';
+type CaptureStep = 'numbers' | 'amounts';
 
 function parseOptionalAmount(raw: string): number | null {
   const cleaned = raw.trim().replace(/\s+/g, '').replace(',', '.');
@@ -29,6 +30,7 @@ export function QuickCaptureModal({
   payload,
   isSubmitting,
   standalone = false,
+  promptAmountOnCapture = true,
   onConfirm,
   onClose,
 }: QuickCaptureModalProps) {
@@ -37,8 +39,7 @@ export function QuickCaptureModal({
   const [step, setStep] = useState<CaptureStep>('numbers');
   const [manualValue, setManualValue] = useState('1');
   const [countValue, setCountValue] = useState('');
-  const [countTotalAmount, setCountTotalAmount] = useState('');
-  const [manualAmounts, setManualAmounts] = useState<string[]>([]);
+  const [entryAmounts, setEntryAmounts] = useState<string[]>([]);
 
   const manualInputRef = useRef<HTMLInputElement | null>(null);
   const countInputRef = useRef<HTMLInputElement | null>(null);
@@ -51,8 +52,7 @@ export function QuickCaptureModal({
     setStep('numbers');
     setManualValue('1');
     setCountValue('');
-    setCountTotalAmount('');
-    setManualAmounts([]);
+    setEntryAmounts([]);
     const t = window.setTimeout(() => {
       manualInputRef.current?.focus();
       manualInputRef.current?.select();
@@ -61,7 +61,7 @@ export function QuickCaptureModal({
   }, [payload]);
 
   useEffect(() => {
-    if (step !== 'manual-amounts') return;
+    if (step !== 'amounts') return;
     const t = window.setTimeout(() => {
       firstAmountInputRef.current?.focus();
       firstAmountInputRef.current?.select();
@@ -74,7 +74,7 @@ export function QuickCaptureModal({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (step === 'manual-amounts') {
+        if (step === 'amounts') {
           setStep('numbers');
         } else {
           onClose();
@@ -105,13 +105,9 @@ export function QuickCaptureModal({
   }, [payload, numbers]);
 
   const resolvedAmounts = useMemo<(number | null)[]>(() => {
-    if (numbers.length === 0) return [];
-    if (mode === 'count') {
-      const total = parseOptionalAmount(countTotalAmount);
-      return numbers.map((_, idx) => (idx === 0 ? total : null));
-    }
-    return numbers.map((_, idx) => parseOptionalAmount(manualAmounts[idx] ?? ''));
-  }, [mode, numbers, countTotalAmount, manualAmounts]);
+    if (numbers.length === 0 || !promptAmountOnCapture) return [];
+    return numbers.map((_, idx) => parseOptionalAmount(entryAmounts[idx] ?? ''));
+  }, [numbers, promptAmountOnCapture, entryAmounts]);
 
   const previewText = useMemo(() => {
     if (!payload || numbers.length === 0) return '';
@@ -127,18 +123,17 @@ export function QuickCaptureModal({
 
   const canProceedNumbers = numbers.length > 0 && !isSubmitting;
   const canSubmitFinal = previewText.length > 0 && !isSubmitting;
+  const needsAmountStep = promptAmountOnCapture && step === 'numbers';
 
-  const handleGoToManualAmounts = () => {
+  const handleGoToAmounts = () => {
     if (!canProceedNumbers) return;
-    setManualAmounts((prev) =>
-      numbers.map((_, idx) => prev[idx] ?? '')
-    );
-    setStep('manual-amounts');
+    setEntryAmounts((prev) => numbers.map((_, idx) => prev[idx] ?? ''));
+    setStep('amounts');
   };
 
   const handlePrimaryAction = () => {
-    if (mode === 'manual' && step === 'numbers') {
-      handleGoToManualAmounts();
+    if (needsAmountStep) {
+      handleGoToAmounts();
       return;
     }
     if (!canSubmitFinal) return;
@@ -169,7 +164,7 @@ export function QuickCaptureModal({
             id="quick-capture-title"
             className="text-[14px] font-semibold text-[#F4F4F5] truncate"
           >
-            {step === 'manual-amounts'
+            {step === 'amounts'
               ? `Суми по замовленнях (${target === 'defects' ? 'Брак' : 'Замовлення'})`
               : `Додати в Obsidian (${target === 'defects' ? 'Брак' : 'Замовлення'})`}
           </h2>
@@ -259,9 +254,6 @@ export function QuickCaptureModal({
                       Ввести вручну (через кому)
                     </span>
                   </div>
-                  <span className="text-[11px] text-[#6B7280]">
-                    сума окремо на кожне
-                  </span>
                 </div>
                 <input
                   ref={manualInputRef}
@@ -301,9 +293,6 @@ export function QuickCaptureModal({
                         Кількість до (макс. 50)
                       </span>
                     </div>
-                    <span className="text-[11px] text-[#6B7280]">
-                      одна загальна сума
-                    </span>
                   </div>
                   <input
                     ref={countInputRef}
@@ -315,7 +304,7 @@ export function QuickCaptureModal({
                       setCountValue(e.target.value);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && canSubmitFinal) {
+                      if (e.key === 'Enter' && canProceedNumbers) {
                         e.preventDefault();
                         handlePrimaryAction();
                       }
@@ -324,28 +313,6 @@ export function QuickCaptureModal({
                     className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#06B6D4] rounded-[7px] px-3 py-1.5 text-[12.5px] font-mono text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
                   />
                 </label>
-
-                {mode === 'count' && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <span className="text-[12px] text-[#8E95A5] whitespace-nowrap">
-                      Загальна сума (₴):
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={countTotalAmount}
-                      onChange={(e) => setCountTotalAmount(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && canSubmitFinal) {
-                          e.preventDefault();
-                          handlePrimaryAction();
-                        }
-                      }}
-                      placeholder="необов'язково, напр. 1500"
-                      className="flex-1 min-w-0 bg-[#050505] border border-[#1E212B] focus:border-[#10B981] rounded-[7px] px-3 py-1.5 text-[12.5px] font-mono text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
-                    />
-                  </div>
-                )}
               </div>
             </div>
 
@@ -385,10 +352,10 @@ export function QuickCaptureModal({
                       ref={idx === 0 ? firstAmountInputRef : undefined}
                       type="text"
                       inputMode="decimal"
-                      value={manualAmounts[idx] ?? ''}
+                      value={entryAmounts[idx] ?? ''}
                       onChange={(e) => {
                         const val = e.target.value;
-                        setManualAmounts((prev) => {
+                        setEntryAmounts((prev) => {
                           const next = [...prev];
                           next[idx] = val;
                           return next;
@@ -424,7 +391,7 @@ export function QuickCaptureModal({
       </div>
 
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0">
-        {step === 'manual-amounts' ? (
+        {step === 'amounts' ? (
           <button
             type="button"
             onClick={() => setStep('numbers')}
@@ -447,7 +414,7 @@ export function QuickCaptureModal({
           </button>
           <button
             type="button"
-            disabled={mode === 'manual' && step === 'numbers' ? !canProceedNumbers : !canSubmitFinal}
+            disabled={needsAmountStep ? !canProceedNumbers : !canSubmitFinal}
             onClick={handlePrimaryAction}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] text-[12px] font-medium border transition-colors disabled:opacity-40 disabled:pointer-events-none ${
               target === 'defects'
@@ -455,7 +422,7 @@ export function QuickCaptureModal({
                 : 'bg-[rgba(6,182,212,0.16)] border-[rgba(6,182,212,0.45)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.25)]'
             }`}
           >
-            {mode === 'manual' && step === 'numbers' ? (
+            {needsAmountStep ? (
               <>
                 <span>Далі: суми</span>
                 <ArrowRight className="w-3.5 h-3.5" />

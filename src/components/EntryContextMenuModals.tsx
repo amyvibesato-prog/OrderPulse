@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Banknote, Check, Pencil, Trash2, X } from 'lucide-react';
+import { Banknote, Check, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 import type { OrderEntryMutation } from '../types/desktopBridge';
 import type { OrderEntry } from '../types/orders';
 
@@ -9,7 +9,7 @@ export interface EntryContextMenuState {
   y: number;
 }
 
-export type EntryDialogMode = 'set-amount' | 'edit' | 'delete';
+export type EntryDialogMode = 'set-amount' | 'set-note' | 'edit' | 'delete';
 
 export interface EntryDialogState {
   mode: EntryDialogMode;
@@ -46,7 +46,7 @@ export function EntryContextMenu({
   if (!menu) return null;
 
   const menuWidth = 186;
-  const menuHeight = 116;
+  const menuHeight = 152;
   const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, menu.x));
   const top = Math.max(8, Math.min(window.innerHeight - menuHeight - 8, menu.y));
 
@@ -69,6 +69,18 @@ export function EntryContextMenu({
       >
         <Banknote className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
         <span>Вписати суму</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onAction('set-note', menu.entry);
+          onClose();
+        }}
+        className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] font-medium text-[#F4F4F5] hover:bg-[#1E2330] transition-colors text-left"
+      >
+        <StickyNote className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+        <span>Нотатка</span>
       </button>
       <button
         type="button"
@@ -123,8 +135,11 @@ export function EntryActionModal({
   const [titleValue, setTitleValue] = useState('');
   const [pathValue, setPathValue] = useState('');
   const [amountValue, setAmountValue] = useState('');
+  const [noteValue, setNoteValue] = useState('');
+  const [extraPathValue, setExtraPathValue] = useState('');
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!dialog) return;
@@ -133,11 +148,15 @@ export function EntryActionModal({
     setAmountValue(
       dialog.entry.amount !== null ? String(dialog.entry.amount) : ''
     );
+    setNoteValue(dialog.entry.note ?? '');
+    setExtraPathValue(dialog.entry.extraPath ?? '');
 
     const t = window.setTimeout(() => {
       if (dialog.mode === 'set-amount') {
         amountInputRef.current?.focus();
         amountInputRef.current?.select();
+      } else if (dialog.mode === 'set-note') {
+        noteTextareaRef.current?.focus();
       } else if (dialog.mode === 'edit') {
         titleInputRef.current?.focus();
       }
@@ -183,6 +202,17 @@ export function EntryActionModal({
       });
       return;
     }
+    if (mode === 'set-note') {
+      onSubmit({
+        action: 'set-note',
+        fileName,
+        lineNumber: entry.lineNumber,
+        rawTitle: entry.rawTitle,
+        note: noteValue.trim() || null,
+        extraPath: extraPathValue.trim() || null,
+      });
+      return;
+    }
     if (!titleValue.trim()) return;
     onSubmit({
       action: 'edit',
@@ -211,6 +241,9 @@ export function EntryActionModal({
             {mode === 'set-amount' && (
               <Banknote className="w-4 h-4 text-[#10B981] shrink-0" />
             )}
+            {mode === 'set-note' && (
+              <StickyNote className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            )}
             {mode === 'edit' && (
               <Pencil className="w-4 h-4 text-[#06B6D4] shrink-0" />
             )}
@@ -220,9 +253,11 @@ export function EntryActionModal({
             <h3 className="text-[14px] font-semibold text-[#F4F4F5] truncate">
               {mode === 'set-amount'
                 ? 'Вписати суму'
-                : mode === 'edit'
-                  ? 'Редагувати запис'
-                  : 'Видалити запис'}
+                : mode === 'set-note'
+                  ? 'Нотатка до замовлення'
+                  : mode === 'edit'
+                    ? 'Редагувати запис'
+                    : 'Видалити запис'}
             </h3>
           </div>
           <button
@@ -277,6 +312,57 @@ export function EntryActionModal({
                   />
                   <span className="text-[14px] font-semibold text-[#10B981]">₴</span>
                 </div>
+              </div>
+            </>
+          ) : mode === 'set-note' ? (
+            <>
+              <div className="bg-[#090A0D] border border-[#181B23] rounded-[7px] px-3 py-2 font-mono text-[12px] text-[#D4D4D8] truncate">
+                {entry.rawTitle}
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="entry-note-input"
+                  className="text-[12px] font-medium text-[#8E95A5]"
+                >
+                  Текст нотатки (залиште порожнім, щоб прибрати)
+                </label>
+                <textarea
+                  id="entry-note-input"
+                  ref={noteTextareaRef}
+                  rows={3}
+                  value={noteValue}
+                  onChange={(e) => setNoteValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      handleConfirm();
+                    }
+                  }}
+                  placeholder="Напр.: узгодити колір з клієнтом, друк на крейдованому..."
+                  className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#A78BFA] rounded-[7px] px-3 py-2 text-[12.5px] text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none resize-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="entry-extra-path-input"
+                  className="text-[12px] font-medium text-[#8E95A5]"
+                >
+                  Додатковий шлях (необов&apos;язково)
+                </label>
+                <input
+                  id="entry-extra-path-input"
+                  type="text"
+                  value={extraPathValue}
+                  onChange={(e) => setExtraPathValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleConfirm();
+                    }
+                  }}
+                  placeholder="\\Dyno\... або локальний шлях"
+                  className="w-full bg-[#050505] border border-[#1E212B] focus:border-[#A78BFA] rounded-[7px] px-3 py-1.5 text-[12px] font-mono text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
+                />
               </div>
             </>
           ) : (
@@ -372,7 +458,9 @@ export function EntryActionModal({
                 ? 'bg-[#EF4444]/15 border-[#EF4444]/45 text-[#F87171] hover:bg-[#EF4444]/25'
                 : mode === 'set-amount'
                   ? 'bg-[#10B981]/15 border-[#10B981]/45 text-[#10B981] hover:bg-[#10B981]/25'
-                  : 'bg-[rgba(6,182,212,0.16)] border-[rgba(6,182,212,0.45)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.25)]'
+                  : mode === 'set-note'
+                    ? 'bg-[#A78BFA]/15 border-[#A78BFA]/45 text-[#C4B5FD] hover:bg-[#A78BFA]/25'
+                    : 'bg-[rgba(6,182,212,0.16)] border-[rgba(6,182,212,0.45)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.25)]'
             }`}
           >
             {mode === 'delete' ? (

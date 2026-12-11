@@ -429,6 +429,9 @@ export default function App() {
         addToast('Запис видалено');
       } else if (mutation.action === 'set-amount') {
         addToast(mutation.amount !== null ? 'Суму збережено' : 'Суму прибрано');
+      } else if (mutation.action === 'set-note') {
+        const hasContent = Boolean(mutation.note || mutation.extraPath);
+        addToast(hasContent ? 'Нотатку збережено' : 'Нотатку прибрано');
       } else {
         addToast('Запис оновлено');
       }
@@ -704,6 +707,7 @@ export default function App() {
           standalone
           payload={capturePayload}
           isSubmitting={isCapturing}
+          promptAmountOnCapture={settings.promptAmountOnCapture}
           onConfirm={handleConfirmQuickCapture}
           onClose={() => desktopApi?.closeCaptureWindow()}
         />
@@ -853,6 +857,7 @@ export default function App() {
       <QuickCaptureModal
         payload={capturePayload}
         isSubmitting={isCapturing}
+        promptAmountOnCapture={settings.promptAmountOnCapture}
         onConfirm={handleConfirmQuickCapture}
         onClose={() => setCapturePayload(null)}
       />
