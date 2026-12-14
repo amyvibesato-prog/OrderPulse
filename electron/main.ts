@@ -292,7 +292,7 @@ function showFloatingCaptureWindow(payload: QuickCapturePayload): void {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -395,7 +395,7 @@ function showFloatingCreateFoldersWindow(payload: CreateFoldersPayload): void {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -921,7 +921,7 @@ function createMainWindow(): BrowserWindow {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -992,7 +992,7 @@ function createWidgetWindow(): BrowserWindow {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
   win.setMenu(null);
@@ -1164,9 +1164,14 @@ function registerIpcHandlers(): void {
       if (!fsSync.existsSync(cleaned)) {
         return { ok: false, error: 'Папка або мережевий шлях недоступні.' };
       }
-      const errMsg = await shell.openPath(cleaned);
-      if (errMsg) {
-        return { ok: false, error: errMsg };
+      const stat = await fs.stat(cleaned);
+      if (stat.isDirectory()) {
+        const errMsg = await shell.openPath(cleaned);
+        if (errMsg) {
+          return { ok: false, error: errMsg };
+        }
+      } else {
+        shell.showItemInFolder(cleaned);
       }
       return { ok: true };
     } catch (err) {
