@@ -53,6 +53,13 @@ export function CreateFoldersModal({
   const footerRef = useRef<HTMLDivElement | null>(null);
   const onResizeWindowRef = useRef(onResizeWindow);
   onResizeWindowRef.current = onResizeWindow;
+  const dragSelectRef = useRef<{
+    active: boolean;
+    visited: Set<string>;
+  }>({
+    active: false,
+    visited: new Set(),
+  });
 
   const activeTemplate = useMemo(() => {
     return (
@@ -94,6 +101,20 @@ export function CreateFoldersModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [payload, onClose]);
+
+  useEffect(() => {
+    if (!payload) return;
+    const stopDrag = () => {
+      dragSelectRef.current.active = false;
+      dragSelectRef.current.visited.clear();
+    };
+    window.addEventListener('mouseup', stopDrag);
+    window.addEventListener('blur', stopDrag);
+    return () => {
+      window.removeEventListener('mouseup', stopDrag);
+      window.removeEventListener('blur', stopDrag);
+    };
+  }, [payload]);
 
   useEffect(() => {
     if (!standalone || !payload) return;
@@ -172,6 +193,39 @@ export function CreateFoldersModal({
     setDisabledFolders(
       new Set(activeTemplate.folders.filter((item) => item !== sub))
     );
+  };
+
+  const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    dragSelectRef.current.active = true;
+    dragSelectRef.current.visited.clear();
+  };
+
+  const handleChipMouseDown = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    sub: string
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragSelectRef.current.active = true;
+    dragSelectRef.current.visited = new Set([sub]);
+    toggleSubfolder(sub);
+  };
+
+  const handleChipMouseEnter = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    sub: string
+  ) => {
+    if (!dragSelectRef.current.active) return;
+    if ((e.buttons & 1) === 0) {
+      dragSelectRef.current.active = false;
+      dragSelectRef.current.visited.clear();
+      return;
+    }
+    if (dragSelectRef.current.visited.has(sub)) return;
+    dragSelectRef.current.visited.add(sub);
+    toggleSubfolder(sub);
   };
 
   const selectedFolders = activeTemplate.folders.filter(
@@ -343,7 +397,10 @@ export function CreateFoldersModal({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div
+            onMouseDown={handleContainerMouseDown}
+            className="flex flex-wrap gap-1.5 select-none"
+          >
             {activeTemplate.folders.length === 0 ? (
               <span className="text-[11.5px] text-[#6B7280] italic">
                 У шаблоні немає підпапок
@@ -355,7 +412,13 @@ export function CreateFoldersModal({
                   <button
                     key={sub}
                     type="button"
-                    onClick={() => toggleSubfolder(sub)}
+                    onMouseDown={(e) => handleChipMouseDown(e, sub)}
+                    onMouseEnter={(e) => handleChipMouseEnter(e, sub)}
+                    onClick={(e) => {
+                      if (e.detail === 0) {
+                        toggleSubfolder(sub);
+                      }
+                    }}
                     onDoubleClick={(e) => {
                       e.preventDefault();
                       selectOnlySubfolder(sub);
@@ -363,8 +426,8 @@ export function CreateFoldersModal({
                     aria-pressed={enabled}
                     title={
                       enabled
-                        ? `Клік — вимкнути «${sub}»; подвійний клік — залишити лише цю`
-                        : `Клік — увімкнути «${sub}»; подвійний клік — залишити лише цю`
+                        ? `Клік або провести з ЛКМ — вимкнути «${sub}»; подвійний клік — залишити лише цю`
+                        : `Клік або провести з ЛКМ — увімкнути «${sub}»; подвійний клік — залишити лише цю`
                     }
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-mono border transition-colors select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                       enabled
