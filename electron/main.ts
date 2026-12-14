@@ -192,8 +192,44 @@ function getSelectedExplorerFolderPath(): Promise<string | null> {
 
 const CAPTURE_WIDTH = 460;
 const CAPTURE_HEIGHT = 490;
+const CAPTURE_MIN_HEIGHT = 320;
 const FOLDERS_WIDTH = 460;
 const FOLDERS_HEIGHT = 420;
+const FOLDERS_MIN_HEIGHT = 280;
+
+function resizeFloatingWindowHeight(
+  win: BrowserWindow | null,
+  requestedHeight: number,
+  minHeight: number
+): void {
+  if (!win || win.isDestroyed()) return;
+  if (typeof requestedHeight !== 'number' || !Number.isFinite(requestedHeight)) return;
+
+  const bounds = win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const area = display.workArea;
+  const maxHeight = Math.max(minHeight, area.height - 24);
+  const nextHeight = Math.ceil(
+    Math.max(minHeight, Math.min(maxHeight, requestedHeight))
+  );
+
+  if (Math.abs(bounds.height - nextHeight) < 2) return;
+
+  let nextY = bounds.y;
+  if (nextY + nextHeight > area.y + area.height - 8) {
+    nextY = area.y + area.height - nextHeight - 8;
+  }
+  nextY = Math.max(area.y + 8, Math.round(nextY));
+
+  win.setResizable(true);
+  win.setBounds({
+    x: bounds.x,
+    y: nextY,
+    width: bounds.width,
+    height: nextHeight,
+  });
+  win.setResizable(false);
+}
 
 function computeFloatingPositionNearCursor(
   width: number,
@@ -1335,6 +1371,10 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.on('automation:resize-capture-window', (_event, requestedHeight: number) => {
+    resizeFloatingWindowHeight(captureWindow, requestedHeight, CAPTURE_MIN_HEIGHT);
+  });
+
   ipcMain.handle('automation:get-pending-create-folders', () => {
     return pendingCreateFoldersPayload;
   });
@@ -1344,6 +1384,10 @@ function registerIpcHandlers(): void {
     if (createFoldersWindow && !createFoldersWindow.isDestroyed()) {
       createFoldersWindow.close();
     }
+  });
+
+  ipcMain.on('automation:resize-create-folders-window', (_event, requestedHeight: number) => {
+    resizeFloatingWindowHeight(createFoldersWindow, requestedHeight, FOLDERS_MIN_HEIGHT);
   });
 
   ipcMain.handle('automation:pick-folder-for-work-structure', async () => {

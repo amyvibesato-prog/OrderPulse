@@ -694,6 +694,11 @@ export default function App() {
           onToggleOpenAfterCreate={handleToggleOpenCreatedFolder}
           onConfirm={handleConfirmCreateFolders}
           onClose={() => desktopApi?.closeCreateFoldersWindow()}
+          onResizeWindow={
+            desktopApi
+              ? (height) => desktopApi.resizeCreateFoldersWindow(height)
+              : undefined
+          }
         />
         <ToastContainer toasts={toasts} />
       </div>
@@ -710,6 +715,11 @@ export default function App() {
           promptAmountOnCapture={settings.promptAmountOnCapture}
           onConfirm={handleConfirmQuickCapture}
           onClose={() => desktopApi?.closeCaptureWindow()}
+          onResizeWindow={
+            desktopApi
+              ? (height) => desktopApi.resizeCaptureWindow(height)
+              : undefined
+          }
         />
         <ToastContainer toasts={toasts} />
       </div>

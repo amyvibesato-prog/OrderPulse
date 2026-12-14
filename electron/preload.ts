@@ -86,6 +86,9 @@ const electronAPI: OrderPulseDesktopApi = {
   closeCaptureWindow: () => {
     ipcRenderer.send('automation:close-capture-window');
   },
+  resizeCaptureWindow: (height: number) => {
+    ipcRenderer.send('automation:resize-capture-window', height);
+  },
   onQuickCaptureTriggered: (callback: (payload: QuickCapturePayload) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: QuickCapturePayload) => {
       callback(payload);
@@ -99,6 +102,9 @@ const electronAPI: OrderPulseDesktopApi = {
   getPendingCreateFolders: () => ipcRenderer.invoke('automation:get-pending-create-folders'),
   closeCreateFoldersWindow: () => {
     ipcRenderer.send('automation:close-create-folders-window');
+  },
+  resizeCreateFoldersWindow: (height: number) => {
+    ipcRenderer.send('automation:resize-create-folders-window', height);
   },
   createWorkFolders: (
     basePath: string,

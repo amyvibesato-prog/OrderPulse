@@ -165,12 +165,14 @@ export interface OrderPulseDesktopApi {
   ) => Promise<AppendEntryResult>;
   getPendingCapture: () => Promise<QuickCapturePayload | null>;
   closeCaptureWindow: () => void;
+  resizeCaptureWindow: (height: number) => void;
   onQuickCaptureTriggered: (
     callback: (payload: QuickCapturePayload) => void
   ) => () => void;
 
   getPendingCreateFolders: () => Promise<CreateFoldersPayload | null>;
   closeCreateFoldersWindow: () => void;
+  resizeCreateFoldersWindow: (height: number) => void;
   createWorkFolders: (
     basePath: string,
     dateSubfolder: string | null,

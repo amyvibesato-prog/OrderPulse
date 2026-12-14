@@ -19,6 +19,7 @@ interface CreateFoldersModalProps {
     openAfterCreate: boolean
   ) => void;
   onClose: () => void;
+  onResizeWindow?: (height: number) => void;
 }
 
 function getTodayDdMmYy(): string {
@@ -40,12 +41,18 @@ export function CreateFoldersModal({
   onToggleOpenAfterCreate,
   onConfirm,
   onClose,
+  onResizeWindow,
 }: CreateFoldersModalProps) {
   const [selectedId, setSelectedId] = useState<string>(initialTemplateId);
   const [withDate, setWithDate] = useState(true);
   const [dateValue, setDateValue] = useState(() => getTodayDdMmYy());
   const [disabledFolders, setDisabledFolders] = useState<Set<string>>(() => new Set());
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const bodyContentRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const onResizeWindowRef = useRef(onResizeWindow);
+  onResizeWindowRef.current = onResizeWindow;
 
   const activeTemplate = useMemo(() => {
     return (
@@ -88,6 +95,52 @@ export function CreateFoldersModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [payload, onClose]);
 
+  useEffect(() => {
+    if (!standalone || !payload) return;
+    const headerEl = headerRef.current;
+    const bodyEl = bodyContentRef.current;
+    const footerEl = footerRef.current;
+    if (!headerEl || !bodyEl || !footerEl) return;
+
+    let rafId = 0;
+    const measureAndResize = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const resize = onResizeWindowRef.current;
+        if (!resize) return;
+        const totalHeight =
+          Math.ceil(headerEl.getBoundingClientRect().height) +
+          Math.ceil(bodyEl.getBoundingClientRect().height) +
+          Math.ceil(footerEl.getBoundingClientRect().height) +
+          2;
+        resize(totalHeight);
+      });
+    };
+
+    measureAndResize();
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(measureAndResize);
+    observer.observe(headerEl);
+    observer.observe(bodyEl);
+    observer.observe(footerEl);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [
+    standalone,
+    payload,
+    withDate,
+    activeTemplate.id,
+    activeTemplate.folders.length,
+    templates.length,
+  ]);
+
   if (!payload) return null;
 
   const handleChooseTemplate = (tpl: WorkFolderTemplate) => {
@@ -115,6 +168,12 @@ export function CreateFoldersModal({
     });
   };
 
+  const selectOnlySubfolder = (sub: string) => {
+    setDisabledFolders(
+      new Set(activeTemplate.folders.filter((item) => item !== sub))
+    );
+  };
+
   const selectedFolders = activeTemplate.folders.filter(
     (sub) => !disabledFolders.has(sub)
   );
@@ -140,10 +199,11 @@ export function CreateFoldersModal({
       className={
         standalone
           ? 'h-screen w-screen bg-[#0E1014] border border-[#1E212B] flex flex-col overflow-hidden'
-          : 'w-full max-w-[480px] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
+          : 'w-full max-w-[480px] max-h-[85vh] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
       }
     >
       <div
+        ref={headerRef}
         className={`flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23] shrink-0 ${
           standalone ? 'app-region-drag select-none' : ''
         }`}
@@ -167,7 +227,8 @@ export function CreateFoldersModal({
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div ref={bodyContentRef} className="p-4 space-y-3.5">
         {/* Base folder info */}
         <div className="bg-[#090A0D] border border-[#181B23] rounded-[8px] px-3 py-2 space-y-0.5">
           <div className="text-[12.5px] font-semibold text-[#F4F4F5] truncate font-mono">
@@ -295,13 +356,17 @@ export function CreateFoldersModal({
                     key={sub}
                     type="button"
                     onClick={() => toggleSubfolder(sub)}
+                    onDoubleClick={(e) => {
+                      e.preventDefault();
+                      selectOnlySubfolder(sub);
+                    }}
                     aria-pressed={enabled}
                     title={
                       enabled
-                        ? `Натисніть, щоб не створювати «${sub}»`
-                        : `Натисніть, щоб увімкнути «${sub}»`
+                        ? `Клік — вимкнути «${sub}»; подвійний клік — залишити лише цю`
+                        : `Клік — увімкнути «${sub}»; подвійний клік — залишити лише цю`
                     }
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-mono border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[11.5px] font-mono border transition-colors select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
                       enabled
                         ? 'bg-[rgba(6,182,212,0.14)] border-[rgba(6,182,212,0.4)] text-[#F4F4F5] hover:bg-[rgba(6,182,212,0.22)]'
                         : 'bg-[#090A0D] border-[#1E212B] text-[#6B7280] line-through hover:text-[#9CA3AF] hover:border-[#262B38]'
@@ -328,9 +393,13 @@ export function CreateFoldersModal({
             Відкрити створену папку в Провіднику
           </span>
         </label>
+        </div>
       </div>
 
-      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0">
+      <div
+        ref={footerRef}
+        className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0"
+      >
         <button
           type="button"
           onClick={onClose}

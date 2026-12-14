@@ -13,6 +13,7 @@ interface QuickCaptureModalProps {
   promptAmountOnCapture?: boolean;
   onConfirm: (target: CaptureTarget, blockText: string) => void;
   onClose: () => void;
+  onResizeWindow?: (height: number) => void;
 }
 
 type InputMode = 'manual' | 'count';
@@ -33,6 +34,7 @@ export function QuickCaptureModal({
   promptAmountOnCapture = true,
   onConfirm,
   onClose,
+  onResizeWindow,
 }: QuickCaptureModalProps) {
   const [target, setTarget] = useState<CaptureTarget>('orders');
   const [mode, setMode] = useState<InputMode>('manual');
@@ -44,6 +46,11 @@ export function QuickCaptureModal({
   const manualInputRef = useRef<HTMLInputElement | null>(null);
   const countInputRef = useRef<HTMLInputElement | null>(null);
   const firstAmountInputRef = useRef<HTMLInputElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const bodyContentRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const onResizeWindowRef = useRef(onResizeWindow);
+  onResizeWindowRef.current = onResizeWindow;
 
   useEffect(() => {
     if (!payload) return;
@@ -119,6 +126,45 @@ export function QuickCaptureModal({
     );
   }, [payload, numbers, resolvedAmounts]);
 
+  useEffect(() => {
+    if (!standalone || !payload) return;
+    const headerEl = headerRef.current;
+    const bodyEl = bodyContentRef.current;
+    const footerEl = footerRef.current;
+    if (!headerEl || !bodyEl || !footerEl) return;
+
+    let rafId = 0;
+    const measureAndResize = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const resize = onResizeWindowRef.current;
+        if (!resize) return;
+        const totalHeight =
+          Math.ceil(headerEl.getBoundingClientRect().height) +
+          Math.ceil(bodyEl.getBoundingClientRect().height) +
+          Math.ceil(footerEl.getBoundingClientRect().height) +
+          2;
+        resize(totalHeight);
+      });
+    };
+
+    measureAndResize();
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(measureAndResize);
+    observer.observe(headerEl);
+    observer.observe(bodyEl);
+    observer.observe(footerEl);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [standalone, payload, step, entryItems.length, Boolean(previewText)]);
+
   if (!payload) return null;
 
   const canProceedNumbers = numbers.length > 0 && !isSubmitting;
@@ -146,10 +192,11 @@ export function QuickCaptureModal({
       className={
         standalone
           ? 'h-screen w-screen bg-[#0E1014] border border-[#1E212B] flex flex-col overflow-hidden'
-          : 'w-full max-w-[520px] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
+          : 'w-full max-w-[520px] max-h-[85vh] bg-[#0E1014] border border-[#1E212B] rounded-[10px] shadow-2xl flex flex-col overflow-hidden'
       }
     >
       <div
+        ref={headerRef}
         className={`flex items-center justify-between gap-3 px-4 py-3 border-b border-[#181B23] shrink-0 ${
           standalone ? 'app-region-drag select-none' : ''
         }`}
@@ -179,7 +226,8 @@ export function QuickCaptureModal({
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div ref={bodyContentRef} className="p-4 space-y-3.5">
         {step === 'numbers' ? (
           <>
             {/* Folder info */}
@@ -388,9 +436,13 @@ export function QuickCaptureModal({
             )}
           </div>
         )}
+        </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0">
+      <div
+        ref={footerRef}
+        className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[#181B23] bg-[#090A0D] shrink-0"
+      >
         {step === 'amounts' ? (
           <button
             type="button"
