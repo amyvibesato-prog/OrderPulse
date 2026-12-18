@@ -349,7 +349,7 @@ export function SettingsView({
                 Налаштування
               </h1>
               <span className="px-1.5 py-0.5 rounded bg-[#0E1014] border border-[#1E212B] text-[11px] font-mono-tabular text-[#6B7280]">
-                v1.9.2
+                v1.9.3
               </span>
             </div>
           </div>

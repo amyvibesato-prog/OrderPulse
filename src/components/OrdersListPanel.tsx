@@ -692,7 +692,6 @@ export function OrdersListPanel({
                     if (row.kind === 'single') {
                       const { entry, badgeLabel } = row;
                       const isCopied = copiedId === entry.id;
-                      const isExtraCopied = copiedId === `${entry.id}-extra`;
                       const hasNoteBlock = Boolean(entry.note || entry.extraPath);
                       return (
                         <div
@@ -735,6 +734,21 @@ export function OrdersListPanel({
                                 ''
                               )}
                             </span>
+
+                            {hasNoteBlock && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEntryDialog({ mode: 'set-note', entry });
+                                }}
+                                title={entry.note || entry.extraPath || 'Нотатка'}
+                                aria-label="Відкрити нотатку"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]"
+                              >
+                                <StickyNote className="w-3 h-3 text-[#A78BFA]" />
+                              </button>
+                            )}
 
                             {entry.amount !== null && (
                               <span
@@ -785,61 +799,6 @@ export function OrdersListPanel({
                               </div>
                             )}
                           </div>
-
-                          {hasNoteBlock && (
-                            <div className="mt-1.5 ml-1 pl-2.5 border-l-2 border-[#A78BFA]/40 space-y-1">
-                              {entry.note && (
-                                <div className="flex items-start gap-1.5 text-[11.5px] text-[#C4B5FD]">
-                                  <StickyNote className="w-3 h-3 text-[#A78BFA] shrink-0 mt-0.5" />
-                                  <span className="leading-snug break-words">
-                                    <HighlightText text={entry.note} query={trimmedQuery} />
-                                  </span>
-                                </div>
-                              )}
-                              {entry.extraPath && (
-                                <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8E95A5]">
-                                  <span className="text-[#6B7280] shrink-0">Дод. шлях:</span>
-                                  <span
-                                    title={entry.extraPath}
-                                    className="truncate flex-1 min-w-0 text-[#A1A1AA]"
-                                  >
-                                    <HighlightText
-                                      text={entry.extraPath}
-                                      query={trimmedQuery}
-                                    />
-                                  </span>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    {onOpenPath && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenPath(entry.extraPath!)}
-                                        title="Відкрити додатковий шлях у Провіднику"
-                                        aria-label="Відкрити додатковий шлях у Провіднику"
-                                        className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
-                                      >
-                                        <FolderOpen className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleCopyPath(`${entry.id}-extra`, entry.extraPath!)
-                                      }
-                                      title="Копіювати додатковий шлях"
-                                      aria-label="Копіювати додатковий шлях"
-                                      className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
-                                    >
-                                      {isExtraCopied ? (
-                                        <Check className="w-3 h-3 text-[#A78BFA]" />
-                                      ) : (
-                                        <Copy className="w-3 h-3" />
-                                      )}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          )}
                         </div>
                       );
                     }
@@ -852,6 +811,10 @@ export function OrdersListPanel({
                       0
                     );
                     const hasGroupAmount = row.entries.some((item) => item.amount !== null);
+                    const groupNoteEntries = row.entries.filter((item) =>
+                      Boolean(item.note || item.extraPath)
+                    );
+                    const hasGroupNotes = groupNoteEntries.length > 0;
                     return (
                       <div key={row.key}>
                         <div
@@ -905,6 +868,39 @@ export function OrdersListPanel({
                           >
                             {row.networkPath ?? ''}
                           </span>
+
+                          {hasGroupNotes && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (groupNoteEntries.length === 1) {
+                                  setEntryDialog({
+                                    mode: 'set-note',
+                                    entry: groupNoteEntries[0],
+                                  });
+                                } else {
+                                  toggleGroupExpand(row.key);
+                                }
+                              }}
+                              title={
+                                groupNoteEntries.length === 1
+                                  ? groupNoteEntries[0].note ||
+                                    groupNoteEntries[0].extraPath ||
+                                    'Нотатка'
+                                  : `Нотатки у ${groupNoteEntries.length} позиціях`
+                              }
+                              aria-label="Нотатка у групі"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
+                            >
+                              <StickyNote className="w-3 h-3 text-[#A78BFA]" />
+                              {groupNoteEntries.length > 1 && (
+                                <span className="font-mono-tabular text-[10.5px]">
+                                  {groupNoteEntries.length}
+                                </span>
+                              )}
+                            </button>
+                          )}
 
                           {hasGroupAmount && (
                             <span
@@ -964,7 +960,6 @@ export function OrdersListPanel({
                           <div className="pl-6 pb-1.5 space-y-1">
                             {row.entries.map((sub) => {
                               const isSubCopied = copiedId === sub.id;
-                              const isSubExtraCopied = copiedId === `${sub.id}-extra`;
                               const hasSubNoteBlock = Boolean(sub.note || sub.extraPath);
                               return (
                                 <div
@@ -1002,6 +997,20 @@ export function OrdersListPanel({
                                         ''
                                       )}
                                     </span>
+                                    {hasSubNoteBlock && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEntryDialog({ mode: 'set-note', entry: sub });
+                                        }}
+                                        title={sub.note || sub.extraPath || 'Нотатка'}
+                                        aria-label="Відкрити нотатку"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
+                                      >
+                                        <StickyNote className="w-3 h-3 text-[#A78BFA]" />
+                                      </button>
+                                    )}
                                     {sub.amount !== null && (
                                       <span
                                         className={`font-mono-tabular text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
@@ -1049,61 +1058,6 @@ export function OrdersListPanel({
                                       </div>
                                     )}
                                   </div>
-
-                                  {hasSubNoteBlock && (
-                                    <div className="mt-1 pl-2 border-l-2 border-[#A78BFA]/40 space-y-0.5">
-                                      {sub.note && (
-                                        <div className="flex items-start gap-1.5 text-[11px] text-[#C4B5FD]">
-                                          <StickyNote className="w-3 h-3 text-[#A78BFA] shrink-0 mt-0.5" />
-                                          <span className="leading-snug break-words">
-                                            <HighlightText text={sub.note} query={trimmedQuery} />
-                                          </span>
-                                        </div>
-                                      )}
-                                      {sub.extraPath && (
-                                        <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#8E95A5]">
-                                          <span className="text-[#6B7280] shrink-0">Дод. шлях:</span>
-                                          <span
-                                            title={sub.extraPath}
-                                            className="truncate flex-1 min-w-0 text-[#A1A1AA]"
-                                          >
-                                            <HighlightText
-                                              text={sub.extraPath}
-                                              query={trimmedQuery}
-                                            />
-                                          </span>
-                                          <div className="flex items-center gap-0.5 shrink-0">
-                                            {onOpenPath && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onOpenPath(sub.extraPath!)}
-                                                title="Відкрити додатковий шлях у Провіднику"
-                                                aria-label="Відкрити додатковий шлях у Провіднику"
-                                                className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
-                                              >
-                                                <FolderOpen className="w-3 h-3" />
-                                              </button>
-                                            )}
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                handleCopyPath(`${sub.id}-extra`, sub.extraPath!)
-                                              }
-                                              title="Копіювати додатковий шлях"
-                                              aria-label="Копіювати додатковий шлях"
-                                              className="p-0.5 rounded text-[#6B7280] hover:text-[#A78BFA] transition-colors"
-                                            >
-                                              {isSubExtraCopied ? (
-                                                <Check className="w-3 h-3 text-[#A78BFA]" />
-                                              ) : (
-                                                <Copy className="w-3 h-3" />
-                                              )}
-                                            </button>
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
                                 </div>
                               );
                             })}
@@ -1140,6 +1094,8 @@ export function OrdersListPanel({
       <EntryActionModal
         dialog={entryDialog}
         isSubmitting={isMutating}
+        onOpenPath={onOpenPath}
+        onCopyExtraPath={(extraPath) => handleCopyPath('modal-extra', extraPath)}
         onSubmit={handleConfirmEntryMutation}
         onClose={() => setEntryDialog(null)}
       />
