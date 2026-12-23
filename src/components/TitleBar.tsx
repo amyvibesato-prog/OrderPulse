@@ -57,7 +57,7 @@ export function TitleBar({
           OrderPulse
         </span>
         <span className="text-[11px] font-mono-tabular text-[#6B7280] whitespace-nowrap">
-          1.10.1v
+          1.10.2v
         </span>
 
         {onOpenWidget && (

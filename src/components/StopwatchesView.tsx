@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { TimerOrderPrefill } from '../types/desktopBridge';
 import type { OrderEntry, OrderStopwatch } from '../types/orders';
-import { formatOrderCode } from '../utils/ordersParser';
+import { OrderAttachPicker } from './OrderAttachPicker';
 import {
   formatStopwatchDuration,
   getStopwatchElapsedMs,
@@ -36,6 +36,7 @@ interface StopwatchesViewProps {
   onResumeStopwatch: (id: string) => void;
   onCompleteStopwatch: (id: string) => void;
   onResetStopwatch: (id: string) => void;
+  onAttachOrder: (id: string, order: TimerOrderPrefill | null) => void;
   onDeleteStopwatch: (id: string) => void;
   onClose: () => void;
 }
@@ -55,6 +56,7 @@ export function StopwatchesView({
   onResumeStopwatch,
   onCompleteStopwatch,
   onResetStopwatch,
+  onAttachOrder,
   onDeleteStopwatch,
   onClose,
 }: StopwatchesViewProps) {
@@ -63,7 +65,7 @@ export function StopwatchesView({
   );
   const [labelInput, setLabelInput] = useState('');
   const [isOrderPickerOpen, setIsOrderPickerOpen] = useState(false);
-  const [orderQuery, setOrderQuery] = useState('');
+  const [linkingStopwatchId, setLinkingStopwatchId] = useState<string | null>(null);
   const [isCompact, setIsCompact] = useState(false);
   const labelInputRef = useRef<HTMLInputElement | null>(null);
   const compactHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -120,9 +122,10 @@ export function StopwatchesView({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
-        if (isOrderPickerOpen) {
+        if (isOrderPickerOpen || linkingStopwatchId !== null) {
           e.preventDefault();
           setIsOrderPickerOpen(false);
+          setLinkingStopwatchId(null);
           return;
         }
         e.preventDefault();
@@ -131,23 +134,7 @@ export function StopwatchesView({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOrderPickerOpen, onClose]);
-
-  const filteredRecentOrders = useMemo(() => {
-    const q = orderQuery.trim().toLowerCase();
-    const list = recentOrders.slice(0, 60);
-    if (!q) return list.slice(0, 15);
-    return list
-      .filter((o) => {
-        const code = formatOrderCode(o).toLowerCase();
-        return (
-          code.includes(q) ||
-          o.client.toLowerCase().includes(q) ||
-          o.rawTitle.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 15);
-  }, [recentOrders, orderQuery]);
+  }, [isOrderPickerOpen, linkingStopwatchId, onClose]);
 
   const runningCount = stopwatches.filter((s) => s.status === 'running').length;
 
@@ -430,54 +417,12 @@ export function StopwatchesView({
                 </button>
 
                 {isOrderPickerOpen && (
-                  <div className="bg-[#050505] border border-[#1E212B] rounded-[7px] p-2 space-y-1.5">
-                    <input
-                      type="text"
-                      value={orderQuery}
-                      onChange={(e) => setOrderQuery(e.target.value)}
-                      placeholder="Пошук номера або клієнта..."
-                      className="w-full bg-[#0E1014] border border-[#1E212B] focus:border-[#10B981] rounded-[5px] px-2.5 py-1 text-[11.5px] text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
-                    />
-                    <div className="max-h-[120px] overflow-y-auto custom-scrollbar divide-y divide-[#151820]">
-                      {filteredRecentOrders.length === 0 ? (
-                        <div className="py-2 text-center text-[11px] text-[#6B7280]">
-                          Немає збігів
-                        </div>
-                      ) : (
-                        filteredRecentOrders.map((o) => {
-                          const code = formatOrderCode(o);
-                          return (
-                            <button
-                              key={o.id}
-                              type="button"
-                              onClick={() => {
-                                setAttachedOrder({
-                                  orderId: o.id,
-                                  orderCode: code,
-                                  client: o.client,
-                                  date: o.date,
-                                  rawTitle: o.rawTitle,
-                                });
-                                setIsOrderPickerOpen(false);
-                                setOrderQuery('');
-                              }}
-                              className="w-full flex items-center gap-2 py-1.5 px-1.5 text-left hover:bg-[#151820] rounded-[4px] transition-colors"
-                            >
-                              <span className="font-mono-tabular text-[11px] text-[#10B981] shrink-0">
-                                {code}
-                              </span>
-                              <span className="text-[11.5px] text-[#D4D4D8] truncate flex-1">
-                                {o.client || o.rawTitle}
-                              </span>
-                              <span className="text-[10.5px] font-mono-tabular text-[#6B7280] shrink-0">
-                                {o.date.slice(5)}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
+                  <OrderAttachPicker
+                    orders={recentOrders}
+                    accent="emerald"
+                    onSelect={(order) => setAttachedOrder(order)}
+                    onClose={() => setIsOrderPickerOpen(false)}
+                  />
                 )}
               </div>
             )
@@ -634,6 +579,47 @@ export function StopwatchesView({
                       >
                         <RotateCcw className="w-3 h-3" />
                       </button>
+
+                      {attachedOrder &&
+                        sw.order?.orderId !== attachedOrder.orderId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAttachOrder(sw.id, attachedOrder);
+                              setAttachedOrder(null);
+                              onClearPrefillOrder?.();
+                            }}
+                            title={`Прив'язати до ${attachedOrder.orderCode}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] text-[11px] font-medium bg-[rgba(16,185,129,0.12)] border border-[rgba(16,185,129,0.35)] text-[#10B981] hover:bg-[rgba(16,185,129,0.22)] transition-colors"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>До {attachedOrder.orderCode}</span>
+                          </button>
+                        )}
+
+                      {recentOrders.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLinkingStopwatchId((prev) =>
+                              prev === sw.id ? null : sw.id
+                            )
+                          }
+                          title={
+                            sw.order
+                              ? 'Змінити або відкріпити замовлення'
+                              : "Прив'язати до замовлення"
+                          }
+                          aria-pressed={linkingStopwatchId === sw.id}
+                          className={`p-1 rounded-[5px] border transition-colors ${
+                            linkingStopwatchId === sw.id || sw.order
+                              ? 'bg-[#0E1014] border-[#10B981]/40 text-[#10B981]'
+                              : 'bg-[#0E1014] border-[#1E212B] text-[#8E95A5] hover:text-[#F4F4F5]'
+                          }`}
+                        >
+                          <Link2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
 
                     <button
@@ -645,6 +631,17 @@ export function StopwatchesView({
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
+
+                  {linkingStopwatchId === sw.id && (
+                    <OrderAttachPicker
+                      orders={recentOrders}
+                      accent="emerald"
+                      hasAttached={Boolean(sw.order)}
+                      onSelect={(order) => onAttachOrder(sw.id, order)}
+                      onDetach={() => onAttachOrder(sw.id, null)}
+                      onClose={() => setLinkingStopwatchId(null)}
+                    />
+                  )}
                 </div>
               );
             })}

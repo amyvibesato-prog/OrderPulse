@@ -618,6 +618,29 @@ export default function App() {
     [commitTimers]
   );
 
+  const handleAttachOrderToTimer = useCallback(
+    (id: string, order: TimerOrderPrefill | null) => {
+      commitTimers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id) return t;
+          return {
+            ...t,
+            order: order
+              ? {
+                  orderId: order.orderId,
+                  orderCode: order.orderCode,
+                  client: order.client,
+                  date: order.date,
+                  rawTitle: order.rawTitle,
+                }
+              : undefined,
+          };
+        })
+      );
+    },
+    [commitTimers]
+  );
+
   const handleOpenTimers = useCallback(() => {
     if (desktopApi) {
       desktopApi.openTimersWindow(null);
@@ -801,6 +824,29 @@ export default function App() {
     [commitStopwatches]
   );
 
+  const handleAttachOrderToStopwatch = useCallback(
+    (id: string, order: TimerOrderPrefill | null) => {
+      commitStopwatches((prev) =>
+        prev.map((s) => {
+          if (s.id !== id) return s;
+          return {
+            ...s,
+            order: order
+              ? {
+                  orderId: order.orderId,
+                  orderCode: order.orderCode,
+                  client: order.client,
+                  date: order.date,
+                  rawTitle: order.rawTitle,
+                }
+              : undefined,
+          };
+        })
+      );
+    },
+    [commitStopwatches]
+  );
+
   const handleOpenStopwatches = useCallback(() => {
     if (desktopApi) {
       desktopApi.openStopwatchesWindow(null);
@@ -978,6 +1024,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => desktopApi?.closeStopwatchesWindow()}
         />
@@ -1008,6 +1055,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => desktopApi?.closeTimersWindow()}
         />
@@ -1041,6 +1089,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => desktopApi?.closeStopwatchesWindow()}
         />
@@ -1071,6 +1120,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => desktopApi?.closeTimersWindow()}
         />
@@ -1510,6 +1560,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => desktopApi?.closeStopwatchesWindow()}
         />
@@ -1540,6 +1591,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => desktopApi?.closeTimersWindow()}
         />
@@ -1573,6 +1625,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => desktopApi?.closeStopwatchesWindow()}
         />
@@ -1603,6 +1656,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => desktopApi?.closeTimersWindow()}
         />
@@ -1636,6 +1690,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => desktopApi?.closeStopwatchesWindow()}
         />
@@ -1666,6 +1721,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => desktopApi?.closeTimersWindow()}
         />
@@ -1911,6 +1967,7 @@ export default function App() {
           onResumeStopwatch={handleResumeStopwatch}
           onCompleteStopwatch={handleCompleteStopwatch}
           onResetStopwatch={handleResetStopwatch}
+          onAttachOrder={handleAttachOrderToStopwatch}
           onDeleteStopwatch={handleDeleteStopwatch}
           onClose={() => {
             setIsStopwatchesModalOpen(false);
@@ -1938,6 +1995,7 @@ export default function App() {
           onResumeTimer={handleResumeTimer}
           onResetTimer={handleResetTimer}
           onAddTime={handleAddTimerTime}
+          onAttachOrder={handleAttachOrderToTimer}
           onDeleteTimer={handleDeleteTimer}
           onClose={() => {
             setIsTimersModalOpen(false);

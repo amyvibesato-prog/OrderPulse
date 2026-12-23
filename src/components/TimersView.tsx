@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { TimerOrderPrefill } from '../types/desktopBridge';
 import type { OrderEntry, OrderTimer } from '../types/orders';
-import { formatOrderCode } from '../utils/ordersParser';
+import { OrderAttachPicker } from './OrderAttachPicker';
 import {
   formatTimerDuration,
   getTimerRemainingMs,
@@ -45,6 +45,7 @@ interface TimersViewProps {
   onResumeTimer: (id: string) => void;
   onResetTimer: (id: string) => void;
   onAddTime: (id: string, addMs: number) => void;
+  onAttachOrder: (id: string, order: TimerOrderPrefill | null) => void;
   onDeleteTimer: (id: string) => void;
   onClose: () => void;
 }
@@ -74,6 +75,7 @@ export function TimersView({
   onResumeTimer,
   onResetTimer,
   onAddTime,
+  onAttachOrder,
   onDeleteTimer,
   onClose,
 }: TimersViewProps) {
@@ -83,7 +85,7 @@ export function TimersView({
   const [customMinutes, setCustomMinutes] = useState('15');
   const [labelInput, setLabelInput] = useState('');
   const [isOrderPickerOpen, setIsOrderPickerOpen] = useState(false);
-  const [orderQuery, setOrderQuery] = useState('');
+  const [linkingTimerId, setLinkingTimerId] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(() => loadTimersMuted());
   const [isCompact, setIsCompact] = useState(false);
   const customInputRef = useRef<HTMLInputElement | null>(null);
@@ -142,9 +144,10 @@ export function TimersView({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
-        if (isOrderPickerOpen) {
+        if (isOrderPickerOpen || linkingTimerId !== null) {
           e.preventDefault();
           setIsOrderPickerOpen(false);
+          setLinkingTimerId(null);
           return;
         }
         e.preventDefault();
@@ -153,23 +156,7 @@ export function TimersView({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOrderPickerOpen, onClose]);
-
-  const filteredRecentOrders = useMemo(() => {
-    const q = orderQuery.trim().toLowerCase();
-    const list = recentOrders.slice(0, 60);
-    if (!q) return list.slice(0, 15);
-    return list
-      .filter((o) => {
-        const code = formatOrderCode(o).toLowerCase();
-        return (
-          code.includes(q) ||
-          o.client.toLowerCase().includes(q) ||
-          o.rawTitle.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 15);
-  }, [recentOrders, orderQuery]);
+  }, [isOrderPickerOpen, linkingTimerId, onClose]);
 
   const runningCount = timers.filter((t) => t.status === 'running').length;
   const completedCount = timers.filter((t) => t.status === 'completed').length;
@@ -493,54 +480,12 @@ export function TimersView({
                 </button>
 
                 {isOrderPickerOpen && (
-                  <div className="bg-[#050505] border border-[#1E212B] rounded-[7px] p-2 space-y-1.5">
-                    <input
-                      type="text"
-                      value={orderQuery}
-                      onChange={(e) => setOrderQuery(e.target.value)}
-                      placeholder="Пошук номера або клієнта..."
-                      className="w-full bg-[#0E1014] border border-[#1E212B] focus:border-[#06B6D4] rounded-[5px] px-2.5 py-1 text-[11.5px] text-[#F4F4F5] placeholder:text-[#6B7280] focus:outline-none"
-                    />
-                    <div className="max-h-[120px] overflow-y-auto custom-scrollbar divide-y divide-[#151820]">
-                      {filteredRecentOrders.length === 0 ? (
-                        <div className="py-2 text-center text-[11px] text-[#6B7280]">
-                          Немає збігів
-                        </div>
-                      ) : (
-                        filteredRecentOrders.map((o) => {
-                          const code = formatOrderCode(o);
-                          return (
-                            <button
-                              key={o.id}
-                              type="button"
-                              onClick={() => {
-                                setAttachedOrder({
-                                  orderId: o.id,
-                                  orderCode: code,
-                                  client: o.client,
-                                  date: o.date,
-                                  rawTitle: o.rawTitle,
-                                });
-                                setIsOrderPickerOpen(false);
-                                setOrderQuery('');
-                              }}
-                              className="w-full flex items-center gap-2 py-1.5 px-1.5 text-left hover:bg-[#151820] rounded-[4px] transition-colors"
-                            >
-                              <span className="font-mono-tabular text-[11px] text-[#06B6D4] shrink-0">
-                                {code}
-                              </span>
-                              <span className="text-[11.5px] text-[#D4D4D8] truncate flex-1">
-                                {o.client || o.rawTitle}
-                              </span>
-                              <span className="text-[10.5px] font-mono-tabular text-[#6B7280] shrink-0">
-                                {o.date.slice(5)}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
+                  <OrderAttachPicker
+                    orders={recentOrders}
+                    accent="cyan"
+                    onSelect={(order) => setAttachedOrder(order)}
+                    onClose={() => setIsOrderPickerOpen(false)}
+                  />
                 )}
               </div>
             )
@@ -741,6 +686,47 @@ export function TimersView({
                       >
                         <RotateCcw className="w-3 h-3" />
                       </button>
+
+                      {attachedOrder &&
+                        timer.order?.orderId !== attachedOrder.orderId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAttachOrder(timer.id, attachedOrder);
+                              setAttachedOrder(null);
+                              onClearPrefillOrder?.();
+                            }}
+                            title={`Прив'язати до ${attachedOrder.orderCode}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] text-[11px] font-medium bg-[rgba(6,182,212,0.12)] border border-[rgba(6,182,212,0.35)] text-[#06B6D4] hover:bg-[rgba(6,182,212,0.22)] transition-colors"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>До {attachedOrder.orderCode}</span>
+                          </button>
+                        )}
+
+                      {recentOrders.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLinkingTimerId((prev) =>
+                              prev === timer.id ? null : timer.id
+                            )
+                          }
+                          title={
+                            timer.order
+                              ? 'Змінити або відкріпити замовлення'
+                              : "Прив'язати до замовлення"
+                          }
+                          aria-pressed={linkingTimerId === timer.id}
+                          className={`p-1 rounded-[5px] border transition-colors ${
+                            linkingTimerId === timer.id || timer.order
+                              ? 'bg-[#0E1014] border-[#06B6D4]/40 text-[#06B6D4]'
+                              : 'bg-[#0E1014] border-[#1E212B] text-[#8E95A5] hover:text-[#F4F4F5]'
+                          }`}
+                        >
+                          <Link2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
 
                     <button
@@ -752,6 +738,17 @@ export function TimersView({
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
+
+                  {linkingTimerId === timer.id && (
+                    <OrderAttachPicker
+                      orders={recentOrders}
+                      accent="cyan"
+                      hasAttached={Boolean(timer.order)}
+                      onSelect={(order) => onAttachOrder(timer.id, order)}
+                      onDetach={() => onAttachOrder(timer.id, null)}
+                      onClose={() => setLinkingTimerId(null)}
+                    />
+                  )}
                 </div>
               );
             })}
