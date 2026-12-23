@@ -206,6 +206,7 @@ export interface OrderPulseDesktopApi {
   openTimersWindow: (prefillOrder?: TimerOrderPrefill | null) => void;
   closeTimersWindow: () => void;
   setTimersAlwaysOnTop: (alwaysOnTop: boolean) => Promise<TimersWindowPublicState>;
+  setTimersCompactMode: (compact: boolean, height?: number) => void;
   getPendingTimerOrder: () => Promise<TimerOrderPrefill | null>;
   notifyTimersSync: () => void;
   onTimersStateChanged: (
@@ -222,6 +223,7 @@ export interface OrderPulseDesktopApi {
   setStopwatchesAlwaysOnTop: (
     alwaysOnTop: boolean
   ) => Promise<StopwatchesWindowPublicState>;
+  setStopwatchesCompactMode: (compact: boolean, height?: number) => void;
   getPendingStopwatchOrder: () => Promise<TimerOrderPrefill | null>;
   notifyStopwatchesSync: () => void;
   onStopwatchesStateChanged: (

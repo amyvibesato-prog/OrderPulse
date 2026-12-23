@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Link2,
+  Maximize2,
+  Minimize2,
   Pause,
   Pin,
   PinOff,
@@ -33,6 +35,7 @@ interface TimersViewProps {
   recentOrders?: OrderEntry[];
   onClearPrefillOrder?: () => void;
   onToggleAlwaysOnTop?: () => void;
+  onCompactModeChange?: (compact: boolean, height?: number) => void;
   onCreateTimer: (
     durationMs: number,
     label: string,
@@ -65,6 +68,7 @@ export function TimersView({
   recentOrders = [],
   onClearPrefillOrder,
   onToggleAlwaysOnTop,
+  onCompactModeChange,
   onCreateTimer,
   onPauseTimer,
   onResumeTimer,
@@ -81,18 +85,59 @@ export function TimersView({
   const [isOrderPickerOpen, setIsOrderPickerOpen] = useState(false);
   const [orderQuery, setOrderQuery] = useState('');
   const [isMuted, setIsMuted] = useState(() => loadTimersMuted());
+  const [isCompact, setIsCompact] = useState(false);
   const customInputRef = useRef<HTMLInputElement | null>(null);
+  const compactHeaderRef = useRef<HTMLDivElement | null>(null);
+  const compactBodyRef = useRef<HTMLDivElement | null>(null);
+  const onCompactModeChangeRef = useRef(onCompactModeChange);
+  onCompactModeChangeRef.current = onCompactModeChange;
 
   useEffect(() => {
     if (prefillOrder) {
       setAttachedOrder(prefillOrder);
       setIsOrderPickerOpen(false);
+      setIsCompact(false);
       window.setTimeout(() => {
         customInputRef.current?.focus();
         customInputRef.current?.select();
       }, 40);
     }
   }, [prefillOrder]);
+
+  useEffect(() => {
+    if (!standalone) return;
+    if (!isCompact) {
+      onCompactModeChangeRef.current?.(false);
+      return;
+    }
+    const headerEl = compactHeaderRef.current;
+    const bodyEl = compactBodyRef.current;
+    if (!headerEl || !bodyEl) return;
+
+    let rafId = 0;
+    const syncCompactHeight = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        const total =
+          Math.ceil(headerEl.getBoundingClientRect().height) +
+          Math.ceil(bodyEl.getBoundingClientRect().height) +
+          2;
+        onCompactModeChangeRef.current?.(true, total);
+      });
+    };
+
+    syncCompactHeight();
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    const observer = new ResizeObserver(syncCompactHeight);
+    observer.observe(headerEl);
+    observer.observe(bodyEl);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [standalone, isCompact, timers.length]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -129,6 +174,13 @@ export function TimersView({
   const runningCount = timers.filter((t) => t.status === 'running').length;
   const completedCount = timers.filter((t) => t.status === 'completed').length;
 
+  const compactTimers = useMemo(() => {
+    const active = timers.filter(
+      (t) => t.status === 'running' || t.status === 'completed'
+    );
+    return active.length > 0 ? active : timers.slice(0, 4);
+  }, [timers]);
+
   const handleToggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
@@ -153,7 +205,159 @@ export function TimersView({
     onClearPrefillOrder?.();
   };
 
-  const card = (
+  const card = isCompact ? (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className={
+        standalone
+          ? 'h-screen w-screen bg-[#0E1014] border border-[#1E212B] flex flex-col overflow-hidden text-[#F4F4F5]'
+          : 'w-[290px] bg-[#0E1014] border border-[#1E212B] rounded-[9px] shadow-2xl flex flex-col overflow-hidden text-[#F4F4F5]'
+      }
+    >
+      <div
+        ref={compactHeaderRef}
+        className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[#181B23] bg-[#090A0D] shrink-0 ${
+          standalone ? 'app-region-drag select-none' : ''
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Timer className="w-3.5 h-3.5 text-[#06B6D4] shrink-0" />
+          <span className="text-[11.5px] font-semibold text-[#F4F4F5] truncate">
+            Таймери
+          </span>
+          {runningCount > 0 && (
+            <span className="px-1 rounded bg-[rgba(6,182,212,0.14)] text-[10px] font-mono-tabular text-[#06B6D4]">
+              {runningCount}
+            </span>
+          )}
+        </div>
+        <div className="app-region-no-drag flex items-center gap-0.5 shrink-0">
+          {onToggleAlwaysOnTop && (
+            <button
+              type="button"
+              onClick={onToggleAlwaysOnTop}
+              title={alwaysOnTop ? 'Відкріпити' : 'Поверх вікон'}
+              className={`p-1 rounded-[5px] transition-colors ${
+                alwaysOnTop
+                  ? 'text-[#06B6D4] bg-[rgba(6,182,212,0.14)]'
+                  : 'text-[#6B7280] hover:text-[#F4F4F5]'
+              }`}
+            >
+              {alwaysOnTop ? (
+                <Pin className="w-3 h-3" />
+              ) : (
+                <PinOff className="w-3 h-3" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsCompact(false)}
+            title="Повний вигляд"
+            aria-label="Повний вигляд"
+            className="p-1 rounded-[5px] text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрити"
+            className="p-1 rounded-[5px] text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div ref={compactBodyRef} className="p-2 space-y-1.5">
+          {compactTimers.length === 0 ? (
+            <div className="py-2 text-center text-[11px] text-[#6B7280]">
+              Немає активних таймерів
+            </div>
+          ) : (
+            compactTimers.map((timer) => {
+              const remainingMs = getTimerRemainingMs(timer, now);
+              const isCompleted = timer.status === 'completed' || remainingMs <= 0;
+              const isRunning = timer.status === 'running' && !isCompleted;
+              const titleLabel = timer.order
+                ? `${timer.order.orderCode}${timer.order.client ? ` · ${timer.order.client}` : ''}`
+                : timer.label || 'Таймер';
+
+              return (
+                <div
+                  key={timer.id}
+                  className={`flex items-center justify-between gap-2 rounded-[6px] border px-2 py-1.5 ${
+                    isCompleted
+                      ? 'bg-[rgba(245,158,11,0.1)] border-[rgba(245,158,11,0.45)]'
+                      : 'bg-[#090A0D] border-[#181B23]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div
+                      title={titleLabel}
+                      className="text-[11px] font-medium text-[#D4D4D8] truncate"
+                    >
+                      {titleLabel}
+                    </div>
+                  </div>
+                  <div
+                    className={`font-mono-tabular text-[14px] font-semibold shrink-0 ${
+                      isCompleted
+                        ? 'text-[#FBBF24]'
+                        : isRunning
+                          ? 'text-[#06B6D4]'
+                          : 'text-[#8E95A5]'
+                    }`}
+                  >
+                    {isCompleted ? '00:00' : formatTimerDuration(remainingMs)}
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {!isCompleted ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isRunning
+                            ? onPauseTimer(timer.id)
+                            : onResumeTimer(timer.id)
+                        }
+                        title={isRunning ? 'Пауза' : 'Далі'}
+                        className="p-1 rounded text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820]"
+                      >
+                        {isRunning ? (
+                          <Pause className="w-3 h-3 text-[#F59E0B]" />
+                        ) : (
+                          <Play className="w-3 h-3 text-[#10B981]" />
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onResetTimer(timer.id)}
+                        title="Повторити"
+                        className="p-1 rounded text-[#FBBF24] hover:bg-[#F59E0B]/15"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTimer(timer.id)}
+                      title="Видалити"
+                      className="p-1 rounded text-[#6B7280] hover:text-[#F87171]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  ) : (
     <div
       onClick={(e) => e.stopPropagation()}
       className={
@@ -210,6 +414,16 @@ export function TimersView({
               <span>Поверх вікон</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsCompact(true)}
+            title="Компактний режим"
+            aria-label="Компактний режим"
+            className="p-1.5 rounded-[6px] text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] transition-colors"
+          >
+            <Minimize2 className="w-3.5 h-3.5 text-[#06B6D4]" />
+          </button>
 
           <button
             type="button"

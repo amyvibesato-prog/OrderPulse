@@ -80,8 +80,10 @@ let mainWindow: BrowserWindow | null = null;
 let widgetWindow: BrowserWindow | null = null;
 let timersWindow: BrowserWindow | null = null;
 let pendingTimerOrder: TimerOrderPrefill | null = null;
+let isTimersCompact = false;
 let stopwatchesWindow: BrowserWindow | null = null;
 let pendingStopwatchOrder: TimerOrderPrefill | null = null;
+let isStopwatchesCompact = false;
 let captureWindow: BrowserWindow | null = null;
 let pendingCapturePayload: QuickCapturePayload | null = null;
 let createFoldersWindow: BrowserWindow | null = null;
@@ -1208,8 +1210,10 @@ function createTimersWindow(prefillOrder?: TimerOrderPrefill | null): BrowserWin
     const b = win.getBounds();
     timersState.x = b.x;
     timersState.y = b.y;
-    timersState.width = b.width;
-    timersState.height = b.height;
+    if (!isTimersCompact) {
+      timersState.width = b.width;
+      timersState.height = b.height;
+    }
     saveTimersState();
   };
 
@@ -1230,6 +1234,7 @@ function createTimersWindow(prefillOrder?: TimerOrderPrefill | null): BrowserWin
     if (timersWindow === win) {
       timersWindow = null;
     }
+    isTimersCompact = false;
     pendingTimerOrder = null;
     broadcastTimersState();
   });
@@ -1319,8 +1324,10 @@ function createStopwatchesWindow(prefillOrder?: TimerOrderPrefill | null): Brows
     const b = win.getBounds();
     stopwatchesState.x = b.x;
     stopwatchesState.y = b.y;
-    stopwatchesState.width = b.width;
-    stopwatchesState.height = b.height;
+    if (!isStopwatchesCompact) {
+      stopwatchesState.width = b.width;
+      stopwatchesState.height = b.height;
+    }
     saveStopwatchesState();
   };
 
@@ -1341,6 +1348,7 @@ function createStopwatchesWindow(prefillOrder?: TimerOrderPrefill | null): Brows
     if (stopwatchesWindow === win) {
       stopwatchesWindow = null;
     }
+    isStopwatchesCompact = false;
     pendingStopwatchOrder = null;
     broadcastStopwatchesState();
   });
@@ -1464,6 +1472,61 @@ function createTray(): void {
     createMainWindow();
   });
   updateTrayMenu();
+}
+
+function applyFloatingToolCompactMode(
+  win: BrowserWindow | null,
+  savedState: TimersWindowState,
+  compact: boolean,
+  requestedHeight?: number
+): void {
+  if (!win || win.isDestroyed()) return;
+  const bounds = win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const area = display.workArea;
+
+  if (compact) {
+    const compactWidth = 290;
+    const minH = 74;
+    const maxH = Math.max(minH, Math.min(360, area.height - 24));
+    const targetH =
+      typeof requestedHeight === 'number' && Number.isFinite(requestedHeight)
+        ? Math.ceil(Math.max(minH, Math.min(maxH, requestedHeight)))
+        : Math.max(minH, Math.min(maxH, 130));
+    win.setMinimumSize(250, minH);
+    let nextX = bounds.x;
+    let nextY = bounds.y;
+    if (nextX + compactWidth > area.x + area.width - 8) {
+      nextX = area.x + area.width - compactWidth - 8;
+    }
+    if (nextY + targetH > area.y + area.height - 8) {
+      nextY = area.y + area.height - targetH - 8;
+    }
+    win.setBounds({
+      x: Math.max(area.x + 8, Math.round(nextX)),
+      y: Math.max(area.y + 8, Math.round(nextY)),
+      width: compactWidth,
+      height: targetH,
+    });
+  } else {
+    win.setMinimumSize(360, 380);
+    const targetW = Math.max(360, savedState.width);
+    const targetH = Math.max(380, savedState.height);
+    let nextX = bounds.x;
+    let nextY = bounds.y;
+    if (nextX + targetW > area.x + area.width - 8) {
+      nextX = area.x + area.width - targetW - 8;
+    }
+    if (nextY + targetH > area.y + area.height - 8) {
+      nextY = area.y + area.height - targetH - 8;
+    }
+    win.setBounds({
+      x: Math.max(area.x + 8, Math.round(nextX)),
+      y: Math.max(area.y + 8, Math.round(nextY)),
+      width: targetW,
+      height: targetH,
+    });
+  }
 }
 
 function registerIpcHandlers(): void {
@@ -1663,6 +1726,11 @@ function registerIpcHandlers(): void {
     return getCurrentTimersPublicState();
   });
 
+  ipcMain.on('timers:set-compact', (_event, compact: boolean, height?: number) => {
+    isTimersCompact = Boolean(compact);
+    applyFloatingToolCompactMode(timersWindow, timersState, isTimersCompact, height);
+  });
+
   ipcMain.handle('timers:get-pending-order', () => {
     const order = pendingTimerOrder;
     pendingTimerOrder = null;
@@ -1699,6 +1767,16 @@ function registerIpcHandlers(): void {
     }
     broadcastStopwatchesState();
     return getCurrentStopwatchesPublicState();
+  });
+
+  ipcMain.on('stopwatches:set-compact', (_event, compact: boolean, height?: number) => {
+    isStopwatchesCompact = Boolean(compact);
+    applyFloatingToolCompactMode(
+      stopwatchesWindow,
+      stopwatchesState,
+      isStopwatchesCompact,
+      height
+    );
   });
 
   ipcMain.handle('stopwatches:get-pending-order', () => {

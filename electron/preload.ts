@@ -142,6 +142,9 @@ const electronAPI: OrderPulseDesktopApi = {
   },
   setTimersAlwaysOnTop: (alwaysOnTop: boolean) =>
     ipcRenderer.invoke('timers:set-always-on-top', alwaysOnTop),
+  setTimersCompactMode: (compact: boolean, height?: number) => {
+    ipcRenderer.send('timers:set-compact', Boolean(compact), height);
+  },
   getPendingTimerOrder: () => ipcRenderer.invoke('timers:get-pending-order'),
   notifyTimersSync: () => {
     ipcRenderer.send('timers:notify-sync');
@@ -187,6 +190,9 @@ const electronAPI: OrderPulseDesktopApi = {
   },
   setStopwatchesAlwaysOnTop: (alwaysOnTop: boolean) =>
     ipcRenderer.invoke('stopwatches:set-always-on-top', alwaysOnTop),
+  setStopwatchesCompactMode: (compact: boolean, height?: number) => {
+    ipcRenderer.send('stopwatches:set-compact', Boolean(compact), height);
+  },
   getPendingStopwatchOrder: () => ipcRenderer.invoke('stopwatches:get-pending-order'),
   notifyStopwatchesSync: () => {
     ipcRenderer.send('stopwatches:notify-sync');

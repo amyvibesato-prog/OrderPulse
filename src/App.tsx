@@ -967,6 +967,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -992,6 +998,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
@@ -1019,6 +1030,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -1044,6 +1061,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
@@ -1477,6 +1499,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -1502,6 +1530,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
@@ -1529,6 +1562,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -1554,6 +1593,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
@@ -1581,6 +1625,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -1606,6 +1656,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
@@ -1845,6 +1900,12 @@ export default function App() {
           onToggleAlwaysOnTop={
             desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
           }
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) =>
+                  desktopApi.setStopwatchesCompactMode(compact, height)
+              : undefined
+          }
           onStartStopwatch={handleStartStopwatch}
           onPauseStopwatch={handlePauseStopwatch}
           onResumeStopwatch={handleResumeStopwatch}
@@ -1867,6 +1928,11 @@ export default function App() {
           recentOrders={recentOrdersForTimers}
           onClearPrefillOrder={() => setPrefillTimerOrder(null)}
           onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCompactModeChange={
+            desktopApi
+              ? (compact, height) => desktopApi.setTimersCompactMode(compact, height)
+              : undefined
+          }
           onCreateTimer={handleCreateTimer}
           onPauseTimer={handlePauseTimer}
           onResumeTimer={handleResumeTimer}
