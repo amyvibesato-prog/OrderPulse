@@ -10,6 +10,9 @@ import type {
   CreateFoldersPayload,
   OrderEntryMutation,
   QuickCapturePayload,
+  StopwatchesWindowPublicState,
+  TimerOrderPrefill,
+  TimersWindowPublicState,
   UpdaterState,
 } from '../src/types/desktopBridge';
 import {
@@ -33,6 +36,14 @@ interface WidgetState {
   locked: boolean;
 }
 
+interface TimersWindowState {
+  alwaysOnTop: boolean;
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+}
+
 interface OrdersConfig {
   folderPath?: string;
   quickCaptureEnabled?: boolean;
@@ -51,14 +62,26 @@ const DEFAULT_WINDOW_STATE: WindowState = {
 
 const WIDGET_WIDTH = 548;
 const WIDGET_HEIGHT = 280;
+const TIMERS_WIDTH = 420;
+const TIMERS_HEIGHT = 540;
 
 const DEFAULT_WIDGET_STATE: WidgetState = {
   enabled: true,
   locked: false,
 };
 
+const DEFAULT_TIMERS_STATE: TimersWindowState = {
+  alwaysOnTop: false,
+  width: TIMERS_WIDTH,
+  height: TIMERS_HEIGHT,
+};
+
 let mainWindow: BrowserWindow | null = null;
 let widgetWindow: BrowserWindow | null = null;
+let timersWindow: BrowserWindow | null = null;
+let pendingTimerOrder: TimerOrderPrefill | null = null;
+let stopwatchesWindow: BrowserWindow | null = null;
+let pendingStopwatchOrder: TimerOrderPrefill | null = null;
 let captureWindow: BrowserWindow | null = null;
 let pendingCapturePayload: QuickCapturePayload | null = null;
 let createFoldersWindow: BrowserWindow | null = null;
@@ -66,6 +89,8 @@ let pendingCreateFoldersPayload: CreateFoldersPayload | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let widgetState: WidgetState = { ...DEFAULT_WIDGET_STATE };
+let timersState: TimersWindowState = { ...DEFAULT_TIMERS_STATE };
+let stopwatchesState: TimersWindowState = { ...DEFAULT_TIMERS_STATE };
 
 let activeFolderPath = '';
 let activeWatcher: fsSync.FSWatcher | null = null;
@@ -441,12 +466,20 @@ function openCreateFoldersForPath(folderPath: string): void {
 
 type CliAction =
   | { kind: 'capture'; target: CaptureTarget; folderPath: string }
-  | { kind: 'create-folders'; folderPath: string };
+  | { kind: 'create-folders'; folderPath: string }
+  | { kind: 'timers' }
+  | { kind: 'stopwatches' };
 
 function parseCliActionFromArgv(argv: string[]): CliAction | null {
   const cleanArgPath = (raw: string): string => raw.trim().replace(/^"+|"+$/g, '');
 
   for (const arg of argv) {
+    if (arg === '--timers') {
+      return { kind: 'timers' };
+    }
+    if (arg === '--stopwatches') {
+      return { kind: 'stopwatches' };
+    }
     if (arg.startsWith('--capture-orders=')) {
       const folderPath = cleanArgPath(arg.slice('--capture-orders='.length));
       if (folderPath) return { kind: 'capture', target: 'orders', folderPath };
@@ -691,6 +724,14 @@ function getWidgetStatePath(): string {
   return path.join(app.getPath('userData'), 'widget-state.json');
 }
 
+function getTimersStatePath(): string {
+  return path.join(app.getPath('userData'), 'timers-state.json');
+}
+
+function getStopwatchesStatePath(): string {
+  return path.join(app.getPath('userData'), 'stopwatches-state.json');
+}
+
 function getOrdersConfigPath(): string {
   return path.join(app.getPath('userData'), 'config.json');
 }
@@ -789,6 +830,60 @@ function saveWidgetState(): void {
   } catch {
     // Ignore write errors
   }
+}
+
+function loadFloatingToolState(filePath: string): TimersWindowState {
+  try {
+    const raw = fsSync.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<TimersWindowState>;
+    const width =
+      typeof parsed.width === 'number' && parsed.width >= 340
+        ? parsed.width
+        : DEFAULT_TIMERS_STATE.width;
+    const height =
+      typeof parsed.height === 'number' && parsed.height >= 360
+        ? parsed.height
+        : DEFAULT_TIMERS_STATE.height;
+    let x = typeof parsed.x === 'number' ? parsed.x : undefined;
+    let y = typeof parsed.y === 'number' ? parsed.y : undefined;
+    if (x !== undefined && y !== undefined && !isRectVisibleOnAnyDisplay(x, y, width, height)) {
+      x = undefined;
+      y = undefined;
+    }
+    return {
+      alwaysOnTop: Boolean(parsed.alwaysOnTop),
+      x,
+      y,
+      width,
+      height,
+    };
+  } catch {
+    return { ...DEFAULT_TIMERS_STATE };
+  }
+}
+
+function saveFloatingToolState(filePath: string, state: TimersWindowState): void {
+  try {
+    fsSync.writeFileSync(filePath, JSON.stringify(state, null, 2), 'utf-8');
+  } catch {
+    // Ignore write errors
+  }
+}
+
+function loadTimersState(): TimersWindowState {
+  return loadFloatingToolState(getTimersStatePath());
+}
+
+function saveTimersState(): void {
+  saveFloatingToolState(getTimersStatePath(), timersState);
+}
+
+function loadStopwatchesState(): TimersWindowState {
+  return loadFloatingToolState(getStopwatchesStatePath());
+}
+
+function saveStopwatchesState(): void {
+  saveFloatingToolState(getStopwatchesStatePath(), stopwatchesState);
 }
 
 function saveFolderPath(folderPath: string): void {
@@ -1035,10 +1130,235 @@ function closeWidgetWindow(): void {
   broadcastWidgetState();
 }
 
+function getCurrentTimersPublicState(): TimersWindowPublicState {
+  const visible = Boolean(timersWindow && !timersWindow.isDestroyed() && timersWindow.isVisible());
+  return { visible, alwaysOnTop: timersState.alwaysOnTop };
+}
+
+function broadcastTimersState(): void {
+  const payload = getCurrentTimersPublicState();
+  for (const win of [mainWindow, timersWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('timers:state-changed', payload);
+    }
+  }
+  updateTrayMenu();
+}
+
+function createTimersWindow(prefillOrder?: TimerOrderPrefill | null): BrowserWindow {
+  if (prefillOrder) {
+    pendingTimerOrder = prefillOrder;
+  }
+
+  if (timersWindow && !timersWindow.isDestroyed()) {
+    if (timersWindow.isMinimized()) timersWindow.restore();
+    timersWindow.setAlwaysOnTop(timersState.alwaysOnTop, 'floating');
+    timersWindow.show();
+    timersWindow.focus();
+    if (prefillOrder) {
+      timersWindow.webContents.send('timers:prefill-order', prefillOrder);
+    }
+    broadcastTimersState();
+    return timersWindow;
+  }
+
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+  const defaultX = primaryWorkArea.x + primaryWorkArea.width - timersState.width - 28;
+  const defaultY = primaryWorkArea.y + Math.round((primaryWorkArea.height - timersState.height) / 2);
+
+  const x = typeof timersState.x === 'number' ? timersState.x : defaultX;
+  const y = typeof timersState.y === 'number' ? timersState.y : defaultY;
+  const iconPath = getIconPath();
+
+  const win = new BrowserWindow({
+    x,
+    y,
+    width: timersState.width,
+    height: timersState.height,
+    minWidth: 360,
+    minHeight: 380,
+    title: 'Таймери — OrderPulse',
+    resizable: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    autoHideMenuBar: true,
+    backgroundColor: '#0E1014',
+    alwaysOnTop: timersState.alwaysOnTop,
+    show: false,
+    icon: fsSync.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenu(null);
+  win.setMenuBarVisibility(false);
+  if (timersState.alwaysOnTop) {
+    win.setAlwaysOnTop(true, 'floating');
+  }
+
+  timersWindow = win;
+
+  const persistTimersBounds = () => {
+    if (win.isDestroyed()) return;
+    const b = win.getBounds();
+    timersState.x = b.x;
+    timersState.y = b.y;
+    timersState.width = b.width;
+    timersState.height = b.height;
+    saveTimersState();
+  };
+
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return;
+    win.show();
+    win.focus();
+    if (pendingTimerOrder) {
+      win.webContents.send('timers:prefill-order', pendingTimerOrder);
+    }
+    broadcastTimersState();
+  });
+
+  win.on('moved', persistTimersBounds);
+  win.on('resized', persistTimersBounds);
+
+  win.on('closed', () => {
+    if (timersWindow === win) {
+      timersWindow = null;
+    }
+    pendingTimerOrder = null;
+    broadcastTimersState();
+  });
+
+  loadAppUrl(win, 'timers');
+  return win;
+}
+
+function getCurrentStopwatchesPublicState(): StopwatchesWindowPublicState {
+  const visible = Boolean(
+    stopwatchesWindow && !stopwatchesWindow.isDestroyed() && stopwatchesWindow.isVisible()
+  );
+  return { visible, alwaysOnTop: stopwatchesState.alwaysOnTop };
+}
+
+function broadcastStopwatchesState(): void {
+  const payload = getCurrentStopwatchesPublicState();
+  for (const win of [mainWindow, stopwatchesWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('stopwatches:state-changed', payload);
+    }
+  }
+  updateTrayMenu();
+}
+
+function createStopwatchesWindow(prefillOrder?: TimerOrderPrefill | null): BrowserWindow {
+  if (prefillOrder) {
+    pendingStopwatchOrder = prefillOrder;
+  }
+
+  if (stopwatchesWindow && !stopwatchesWindow.isDestroyed()) {
+    if (stopwatchesWindow.isMinimized()) stopwatchesWindow.restore();
+    stopwatchesWindow.setAlwaysOnTop(stopwatchesState.alwaysOnTop, 'floating');
+    stopwatchesWindow.show();
+    stopwatchesWindow.focus();
+    if (prefillOrder) {
+      stopwatchesWindow.webContents.send('stopwatches:prefill-order', prefillOrder);
+    }
+    broadcastStopwatchesState();
+    return stopwatchesWindow;
+  }
+
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea;
+  const defaultX = primaryWorkArea.x + 28;
+  const defaultY =
+    primaryWorkArea.y + Math.round((primaryWorkArea.height - stopwatchesState.height) / 2);
+
+  const x = typeof stopwatchesState.x === 'number' ? stopwatchesState.x : defaultX;
+  const y = typeof stopwatchesState.y === 'number' ? stopwatchesState.y : defaultY;
+  const iconPath = getIconPath();
+
+  const win = new BrowserWindow({
+    x,
+    y,
+    width: stopwatchesState.width,
+    height: stopwatchesState.height,
+    minWidth: 360,
+    minHeight: 380,
+    title: 'Секундоміри — OrderPulse',
+    resizable: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    autoHideMenuBar: true,
+    backgroundColor: '#0E1014',
+    alwaysOnTop: stopwatchesState.alwaysOnTop,
+    show: false,
+    icon: fsSync.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenu(null);
+  win.setMenuBarVisibility(false);
+  if (stopwatchesState.alwaysOnTop) {
+    win.setAlwaysOnTop(true, 'floating');
+  }
+
+  stopwatchesWindow = win;
+
+  const persistStopwatchesBounds = () => {
+    if (win.isDestroyed()) return;
+    const b = win.getBounds();
+    stopwatchesState.x = b.x;
+    stopwatchesState.y = b.y;
+    stopwatchesState.width = b.width;
+    stopwatchesState.height = b.height;
+    saveStopwatchesState();
+  };
+
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return;
+    win.show();
+    win.focus();
+    if (pendingStopwatchOrder) {
+      win.webContents.send('stopwatches:prefill-order', pendingStopwatchOrder);
+    }
+    broadcastStopwatchesState();
+  });
+
+  win.on('moved', persistStopwatchesBounds);
+  win.on('resized', persistStopwatchesBounds);
+
+  win.on('closed', () => {
+    if (stopwatchesWindow === win) {
+      stopwatchesWindow = null;
+    }
+    pendingStopwatchOrder = null;
+    broadcastStopwatchesState();
+  });
+
+  loadAppUrl(win, 'stopwatches');
+  return win;
+}
+
 function updateTrayMenu(): void {
   if (!tray) return;
   const isWidgetVisible = Boolean(
     widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible()
+  );
+  const isTimersVisible = Boolean(
+    timersWindow && !timersWindow.isDestroyed() && timersWindow.isVisible()
+  );
+  const isStopwatchesVisible = Boolean(
+    stopwatchesWindow && !stopwatchesWindow.isDestroyed() && stopwatchesWindow.isVisible()
   );
 
   const contextMenu = Menu.buildFromTemplate([
@@ -1048,6 +1368,58 @@ function updateTrayMenu(): void {
         createMainWindow();
       },
     },
+    {
+      label: 'Секундоміри',
+      type: 'checkbox',
+      checked: isStopwatchesVisible,
+      click: () => {
+        if (isStopwatchesVisible && stopwatchesWindow && !stopwatchesWindow.isDestroyed()) {
+          stopwatchesWindow.close();
+        } else {
+          createStopwatchesWindow();
+        }
+      },
+    },
+    {
+      label: 'Секундоміри поверх вікон',
+      type: 'checkbox',
+      checked: stopwatchesState.alwaysOnTop,
+      click: () => {
+        stopwatchesState.alwaysOnTop = !stopwatchesState.alwaysOnTop;
+        saveStopwatchesState();
+        if (stopwatchesWindow && !stopwatchesWindow.isDestroyed()) {
+          stopwatchesWindow.setAlwaysOnTop(stopwatchesState.alwaysOnTop, 'floating');
+        }
+        broadcastStopwatchesState();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Таймери',
+      type: 'checkbox',
+      checked: isTimersVisible,
+      click: () => {
+        if (isTimersVisible && timersWindow && !timersWindow.isDestroyed()) {
+          timersWindow.close();
+        } else {
+          createTimersWindow();
+        }
+      },
+    },
+    {
+      label: 'Таймери поверх вікон',
+      type: 'checkbox',
+      checked: timersState.alwaysOnTop,
+      click: () => {
+        timersState.alwaysOnTop = !timersState.alwaysOnTop;
+        saveTimersState();
+        if (timersWindow && !timersWindow.isDestroyed()) {
+          timersWindow.setAlwaysOnTop(timersState.alwaysOnTop, 'floating');
+        }
+        broadcastTimersState();
+      },
+    },
+    { type: 'separator' },
     {
       label: 'Віджет на робочому столі',
       type: 'checkbox',
@@ -1265,6 +1637,82 @@ function registerIpcHandlers(): void {
 
   ipcMain.on('widget:open-main', () => {
     createMainWindow();
+  });
+
+  ipcMain.handle('timers:get-state', () => {
+    return getCurrentTimersPublicState();
+  });
+
+  ipcMain.on('timers:open', (_event, prefillOrder: TimerOrderPrefill | null) => {
+    createTimersWindow(prefillOrder);
+  });
+
+  ipcMain.on('timers:close', () => {
+    if (timersWindow && !timersWindow.isDestroyed()) {
+      timersWindow.close();
+    }
+  });
+
+  ipcMain.handle('timers:set-always-on-top', (_event, alwaysOnTop: boolean) => {
+    timersState.alwaysOnTop = Boolean(alwaysOnTop);
+    saveTimersState();
+    if (timersWindow && !timersWindow.isDestroyed()) {
+      timersWindow.setAlwaysOnTop(timersState.alwaysOnTop, 'floating');
+    }
+    broadcastTimersState();
+    return getCurrentTimersPublicState();
+  });
+
+  ipcMain.handle('timers:get-pending-order', () => {
+    const order = pendingTimerOrder;
+    pendingTimerOrder = null;
+    return order;
+  });
+
+  ipcMain.on('timers:notify-sync', (event) => {
+    for (const win of [mainWindow, timersWindow]) {
+      if (win && !win.isDestroyed() && win.webContents !== event.sender) {
+        win.webContents.send('timers:sync');
+      }
+    }
+  });
+
+  ipcMain.handle('stopwatches:get-state', () => {
+    return getCurrentStopwatchesPublicState();
+  });
+
+  ipcMain.on('stopwatches:open', (_event, prefillOrder: TimerOrderPrefill | null) => {
+    createStopwatchesWindow(prefillOrder);
+  });
+
+  ipcMain.on('stopwatches:close', () => {
+    if (stopwatchesWindow && !stopwatchesWindow.isDestroyed()) {
+      stopwatchesWindow.close();
+    }
+  });
+
+  ipcMain.handle('stopwatches:set-always-on-top', (_event, alwaysOnTop: boolean) => {
+    stopwatchesState.alwaysOnTop = Boolean(alwaysOnTop);
+    saveStopwatchesState();
+    if (stopwatchesWindow && !stopwatchesWindow.isDestroyed()) {
+      stopwatchesWindow.setAlwaysOnTop(stopwatchesState.alwaysOnTop, 'floating');
+    }
+    broadcastStopwatchesState();
+    return getCurrentStopwatchesPublicState();
+  });
+
+  ipcMain.handle('stopwatches:get-pending-order', () => {
+    const order = pendingStopwatchOrder;
+    pendingStopwatchOrder = null;
+    return order;
+  });
+
+  ipcMain.on('stopwatches:notify-sync', (event) => {
+    for (const win of [mainWindow, stopwatchesWindow]) {
+      if (win && !win.isDestroyed() && win.webContents !== event.sender) {
+        win.webContents.send('stopwatches:sync');
+      }
+    }
   });
 
   ipcMain.handle('updater:get-state', () => {
@@ -1523,6 +1971,14 @@ if (!singleInstanceLock) {
       openCreateFoldersForPath(cliAction.folderPath);
       return;
     }
+    if (cliAction?.kind === 'timers') {
+      createTimersWindow();
+      return;
+    }
+    if (cliAction?.kind === 'stopwatches') {
+      createStopwatchesWindow();
+      return;
+    }
     createMainWindow();
   });
 
@@ -1551,10 +2007,32 @@ if (!singleInstanceLock) {
           : false,
     };
     widgetState = loadWidgetState();
+    timersState = loadTimersState();
+    stopwatchesState = loadStopwatchesState();
 
     registerIpcHandlers();
     setupAutoUpdater();
     createTray();
+    if (process.platform === 'win32' && app.isPackaged) {
+      app.setUserTasks([
+        {
+          program: process.execPath,
+          arguments: '--stopwatches',
+          iconPath: process.execPath,
+          iconIndex: 0,
+          title: 'Секундоміри',
+          description: 'Відкрити окреме вікно секундомірів OrderPulse',
+        },
+        {
+          program: process.execPath,
+          arguments: '--timers',
+          iconPath: process.execPath,
+          iconIndex: 0,
+          title: 'Таймери',
+          description: 'Відкрити окреме вікно таймерів OrderPulse',
+        },
+      ]);
+    }
     startWatcher(activeFolderPath);
     syncGlobalHotkeys();
 
@@ -1576,6 +2054,10 @@ if (!singleInstanceLock) {
       void openQuickCaptureForFolder(startupAction.target, startupAction.folderPath);
     } else if (startupAction?.kind === 'create-folders') {
       openCreateFoldersForPath(startupAction.folderPath);
+    } else if (startupAction?.kind === 'timers') {
+      createTimersWindow();
+    } else if (startupAction?.kind === 'stopwatches') {
+      createStopwatchesWindow();
     } else {
       createMainWindow();
     }

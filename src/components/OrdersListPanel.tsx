@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Search, StickyNote, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Clock, Copy, Folder, FolderOpen, Search, StickyNote, Timer, X } from 'lucide-react';
 import type { OrderEntryMutation } from '../types/desktopBridge';
 import type {
   ChartBucket,
@@ -7,8 +7,15 @@ import type {
   DayRecord,
   ListScope,
   OrderEntry,
+  OrderStopwatch,
+  OrderTimer,
   TimeFormat,
 } from '../types/orders';
+import {
+  formatStopwatchDuration,
+  getStopwatchElapsedMs,
+} from '../utils/stopwatchesStore';
+import { formatTimerDuration, getTimerRemainingMs } from '../utils/timersStore';
 import {
   formatDateUk,
   formatHourAxisLabel,
@@ -39,12 +46,18 @@ interface OrdersListPanelProps {
   showDefectsOnly: boolean;
   timeFormat: TimeFormat;
   isLoading: boolean;
+  timers?: OrderTimer[];
+  timersNow?: number;
+  stopwatches?: OrderStopwatch[];
+  stopwatchesNow?: number;
   onScopeChange: (scope: ListScope) => void;
   onClearBucket: () => void;
   onSetShowDefectsOnly: (showDefects: boolean) => void;
   onPickFolder: () => void;
   onOpenPath?: (path: string) => void;
   onMutateEntry?: (mutation: OrderEntryMutation) => Promise<boolean>;
+  onOpenOrderTimer?: (entry: OrderEntry) => void;
+  onOpenOrderStopwatch?: (entry: OrderEntry) => void;
   onCopySuccess: (message: string) => void;
 }
 
@@ -145,12 +158,18 @@ export function OrdersListPanel({
   showDefectsOnly,
   timeFormat,
   isLoading,
+  timers = [],
+  timersNow = 0,
+  stopwatches = [],
+  stopwatchesNow = 0,
   onScopeChange,
   onClearBucket,
   onSetShowDefectsOnly,
   onPickFolder,
   onOpenPath,
   onMutateEntry,
+  onOpenOrderTimer,
+  onOpenOrderStopwatch,
   onCopySuccess,
 }: OrdersListPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -162,14 +181,42 @@ export function OrdersListPanel({
   const [isMutating, setIsMutating] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const timersByOrderId = useMemo(() => {
+    const map = new Map<string, OrderTimer>();
+    for (const timer of timers) {
+      if (timer.order?.orderId && !map.has(timer.order.orderId)) {
+        map.set(timer.order.orderId, timer);
+      }
+    }
+    return map;
+  }, [timers]);
+
+  const stopwatchesByOrderId = useMemo(() => {
+    const map = new Map<string, OrderStopwatch>();
+    for (const sw of stopwatches) {
+      if (sw.order?.orderId && !map.has(sw.order.orderId)) {
+        map.set(sw.order.orderId, sw);
+      }
+    }
+    return map;
+  }, [stopwatches]);
+
   const openEntryContextMenu = (e: React.MouseEvent, entry: OrderEntry) => {
-    if (!onMutateEntry) return;
+    if (!onMutateEntry && !onOpenOrderTimer && !onOpenOrderStopwatch) return;
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({ entry, x: e.clientX, y: e.clientY });
   };
 
   const handleSelectMenuAction = (mode: EntryDialogMode, entry: OrderEntry) => {
+    if (mode === 'set-timer') {
+      onOpenOrderTimer?.(entry);
+      return;
+    }
+    if (mode === 'set-stopwatch') {
+      onOpenOrderStopwatch?.(entry);
+      return;
+    }
     setEntryDialog({ mode, entry });
   };
 
@@ -693,6 +740,17 @@ export function OrdersListPanel({
                       const { entry, badgeLabel } = row;
                       const isCopied = copiedId === entry.id;
                       const hasNoteBlock = Boolean(entry.note || entry.extraPath);
+                      const entryTimer = timersByOrderId.get(entry.id);
+                      const entryTimerRemaining = entryTimer
+                        ? getTimerRemainingMs(entryTimer, timersNow)
+                        : 0;
+                      const isEntryTimerDone =
+                        entryTimer &&
+                        (entryTimer.status === 'completed' || entryTimerRemaining <= 0);
+                      const entryStopwatch = stopwatchesByOrderId.get(entry.id);
+                      const entryStopwatchElapsed = entryStopwatch
+                        ? getStopwatchElapsedMs(entryStopwatch, stopwatchesNow)
+                        : 0;
                       return (
                         <div
                           key={row.key}
@@ -735,6 +793,52 @@ export function OrdersListPanel({
                               )}
                             </span>
 
+                            {entryStopwatch && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenOrderStopwatch?.(entry);
+                                }}
+                                title={entryStopwatch.label || 'Відкрити секундомір'}
+                                className={`inline-flex items-center gap-1 h-[23px] font-mono-tabular text-[11px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                  entryStopwatch.status === 'running'
+                                    ? 'bg-[#10B981]/12 border-[#10B981]/40 text-[#10B981]'
+                                    : entryStopwatch.status === 'completed'
+                                      ? 'bg-[#151820] border-[#262B38] text-[#D4D4D8]'
+                                      : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                                }`}
+                              >
+                                <Clock className="w-3 h-3 shrink-0" />
+                                <span>{formatStopwatchDuration(entryStopwatchElapsed)}</span>
+                              </button>
+                            )}
+
+                            {entryTimer && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenOrderTimer?.(entry);
+                                }}
+                                title={entryTimer.label || 'Відкрити таймер'}
+                                className={`inline-flex items-center gap-1 h-[23px] font-mono-tabular text-[11px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                  isEntryTimerDone
+                                    ? 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FBBF24]'
+                                    : entryTimer.status === 'running'
+                                      ? 'bg-[#06B6D4]/12 border-[#06B6D4]/35 text-[#06B6D4]'
+                                      : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                                }`}
+                              >
+                                <Timer className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {isEntryTimerDone
+                                    ? 'Готово'
+                                    : formatTimerDuration(entryTimerRemaining)}
+                                </span>
+                              </button>
+                            )}
+
                             {hasNoteBlock && (
                               <button
                                 type="button"
@@ -744,15 +848,15 @@ export function OrdersListPanel({
                                 }}
                                 title={entry.note || entry.extraPath || 'Нотатка'}
                                 aria-label="Відкрити нотатку"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]"
+                                className="inline-flex items-center justify-center gap-1 h-[23px] px-1.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]"
                               >
-                                <StickyNote className="w-3 h-3 text-[#A78BFA]" />
+                                <StickyNote className="w-3.5 h-3.5 text-[#A78BFA]" />
                               </button>
                             )}
 
                             {entry.amount !== null && (
                               <span
-                                className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                className={`inline-flex items-center h-[23px] font-mono-tabular text-[11.5px] font-medium px-1.5 rounded-[4px] border shrink-0 ${
                                   entry.isDefect
                                     ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
                                     : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
@@ -815,6 +919,27 @@ export function OrdersListPanel({
                       Boolean(item.note || item.extraPath)
                     );
                     const hasGroupNotes = groupNoteEntries.length > 0;
+                    const groupTimerEntry = row.entries.find((item) =>
+                      timersByOrderId.has(item.id)
+                    );
+                    const groupTimer = groupTimerEntry
+                      ? timersByOrderId.get(groupTimerEntry.id)
+                      : undefined;
+                    const groupTimerRemaining = groupTimer
+                      ? getTimerRemainingMs(groupTimer, timersNow)
+                      : 0;
+                    const isGroupTimerDone =
+                      groupTimer &&
+                      (groupTimer.status === 'completed' || groupTimerRemaining <= 0);
+                    const groupStopwatchEntry = row.entries.find((item) =>
+                      stopwatchesByOrderId.has(item.id)
+                    );
+                    const groupStopwatch = groupStopwatchEntry
+                      ? stopwatchesByOrderId.get(groupStopwatchEntry.id)
+                      : undefined;
+                    const groupStopwatchElapsed = groupStopwatch
+                      ? getStopwatchElapsedMs(groupStopwatch, stopwatchesNow)
+                      : 0;
                     return (
                       <div key={row.key}>
                         <div
@@ -869,6 +994,52 @@ export function OrdersListPanel({
                             {row.networkPath ?? ''}
                           </span>
 
+                          {groupStopwatch && groupStopwatchEntry && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenOrderStopwatch?.(groupStopwatchEntry);
+                              }}
+                              title={groupStopwatch.label || 'Відкрити секундомір'}
+                              className={`inline-flex items-center gap-1 h-[23px] font-mono-tabular text-[11px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                groupStopwatch.status === 'running'
+                                  ? 'bg-[#10B981]/12 border-[#10B981]/40 text-[#10B981]'
+                                  : groupStopwatch.status === 'completed'
+                                    ? 'bg-[#151820] border-[#262B38] text-[#D4D4D8]'
+                                    : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                              }`}
+                            >
+                              <Clock className="w-3 h-3 shrink-0" />
+                              <span>{formatStopwatchDuration(groupStopwatchElapsed)}</span>
+                            </button>
+                          )}
+
+                          {groupTimer && groupTimerEntry && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenOrderTimer?.(groupTimerEntry);
+                              }}
+                              title={groupTimer.label || 'Відкрити таймер'}
+                              className={`inline-flex items-center gap-1 h-[23px] font-mono-tabular text-[11px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                isGroupTimerDone
+                                  ? 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FBBF24]'
+                                  : groupTimer.status === 'running'
+                                    ? 'bg-[#06B6D4]/12 border-[#06B6D4]/35 text-[#06B6D4]'
+                                    : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                              }`}
+                            >
+                              <Timer className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isGroupTimerDone
+                                  ? 'Готово'
+                                  : formatTimerDuration(groupTimerRemaining)}
+                              </span>
+                            </button>
+                          )}
+
                           {hasGroupNotes && (
                             <button
                               type="button"
@@ -891,11 +1062,11 @@ export function OrdersListPanel({
                                   : `Нотатки у ${groupNoteEntries.length} позиціях`
                               }
                               aria-label="Нотатка у групі"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
+                              className="inline-flex items-center justify-center gap-1 h-[23px] px-1.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
                             >
-                              <StickyNote className="w-3 h-3 text-[#A78BFA]" />
+                              <StickyNote className="w-3.5 h-3.5 text-[#A78BFA]" />
                               {groupNoteEntries.length > 1 && (
-                                <span className="font-mono-tabular text-[10.5px]">
+                                <span className="font-mono-tabular text-[11px]">
                                   {groupNoteEntries.length}
                                 </span>
                               )}
@@ -904,7 +1075,7 @@ export function OrdersListPanel({
 
                           {hasGroupAmount && (
                             <span
-                              className={`font-mono-tabular text-[11.5px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                              className={`inline-flex items-center h-[23px] font-mono-tabular text-[11.5px] font-medium px-1.5 rounded-[4px] border shrink-0 ${
                                 showDefectsOnly
                                   ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
                                   : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'
@@ -961,6 +1132,17 @@ export function OrdersListPanel({
                             {row.entries.map((sub) => {
                               const isSubCopied = copiedId === sub.id;
                               const hasSubNoteBlock = Boolean(sub.note || sub.extraPath);
+                              const subTimer = timersByOrderId.get(sub.id);
+                              const subTimerRemaining = subTimer
+                                ? getTimerRemainingMs(subTimer, timersNow)
+                                : 0;
+                              const isSubTimerDone =
+                                subTimer &&
+                                (subTimer.status === 'completed' || subTimerRemaining <= 0);
+                              const subStopwatch = stopwatchesByOrderId.get(sub.id);
+                              const subStopwatchElapsed = subStopwatch
+                                ? getStopwatchElapsedMs(subStopwatch, stopwatchesNow)
+                                : 0;
                               return (
                                 <div
                                   key={sub.id}
@@ -997,6 +1179,50 @@ export function OrdersListPanel({
                                         ''
                                       )}
                                     </span>
+                                    {subStopwatch && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onOpenOrderStopwatch?.(sub);
+                                        }}
+                                        title={subStopwatch.label || 'Відкрити секундомір'}
+                                        className={`inline-flex items-center gap-1 h-[21px] font-mono-tabular text-[10.5px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                          subStopwatch.status === 'running'
+                                            ? 'bg-[#10B981]/12 border-[#10B981]/40 text-[#10B981]'
+                                            : subStopwatch.status === 'completed'
+                                              ? 'bg-[#151820] border-[#262B38] text-[#D4D4D8]'
+                                              : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                                        }`}
+                                      >
+                                        <Clock className="w-3 h-3 shrink-0" />
+                                        <span>{formatStopwatchDuration(subStopwatchElapsed)}</span>
+                                      </button>
+                                    )}
+                                    {subTimer && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onOpenOrderTimer?.(sub);
+                                        }}
+                                        title={subTimer.label || 'Відкрити таймер'}
+                                        className={`inline-flex items-center gap-1 h-[21px] font-mono-tabular text-[10.5px] font-medium px-1.5 rounded-[4px] border transition-colors shrink-0 ${
+                                          isSubTimerDone
+                                            ? 'bg-[#F59E0B]/15 border-[#F59E0B]/45 text-[#FBBF24]'
+                                            : subTimer.status === 'running'
+                                              ? 'bg-[#06B6D4]/12 border-[#06B6D4]/35 text-[#06B6D4]'
+                                              : 'bg-[#151820] border-[#262B38] text-[#8E95A5]'
+                                        }`}
+                                      >
+                                        <Timer className="w-3 h-3 shrink-0" />
+                                        <span>
+                                          {isSubTimerDone
+                                            ? 'Готово'
+                                            : formatTimerDuration(subTimerRemaining)}
+                                        </span>
+                                      </button>
+                                    )}
                                     {hasSubNoteBlock && (
                                       <button
                                         type="button"
@@ -1006,14 +1232,14 @@ export function OrdersListPanel({
                                         }}
                                         title={sub.note || sub.extraPath || 'Нотатка'}
                                         aria-label="Відкрити нотатку"
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
+                                        className="inline-flex items-center justify-center gap-1 h-[21px] px-1.5 rounded-[4px] border border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#C4B5FD] hover:bg-[#A78BFA]/22 transition-colors shrink-0"
                                       >
                                         <StickyNote className="w-3 h-3 text-[#A78BFA]" />
                                       </button>
                                     )}
                                     {sub.amount !== null && (
                                       <span
-                                        className={`font-mono-tabular text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] border shrink-0 ${
+                                        className={`inline-flex items-center h-[21px] font-mono-tabular text-[11px] font-medium px-1.5 rounded-[4px] border shrink-0 ${
                                           sub.isDefect
                                             ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
                                             : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30'

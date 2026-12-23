@@ -435,7 +435,6 @@ export function CreateFoldersModal({
                         : 'bg-[#090A0D] border-[#1E212B] text-[#6B7280] line-through hover:text-[#9CA3AF] hover:border-[#262B38]'
                     }`}
                   >
-                    {enabled && <Check className="w-3 h-3 text-[#06B6D4] shrink-0" />}
                     <span>{sub}</span>
                   </button>
                 );

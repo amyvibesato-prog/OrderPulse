@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Banknote, Check, Copy, FolderOpen, Pencil, StickyNote, Trash2, X } from 'lucide-react';
+import { Banknote, Check, Clock, Copy, FolderOpen, Pencil, StickyNote, Timer, Trash2, X } from 'lucide-react';
 import type { OrderEntryMutation } from '../types/desktopBridge';
 import type { OrderEntry } from '../types/orders';
 
@@ -9,7 +9,7 @@ export interface EntryContextMenuState {
   y: number;
 }
 
-export type EntryDialogMode = 'set-amount' | 'set-note' | 'edit' | 'delete';
+export type EntryDialogMode = 'set-amount' | 'set-note' | 'set-timer' | 'set-stopwatch' | 'edit' | 'delete';
 
 export interface EntryDialogState {
   mode: EntryDialogMode;
@@ -46,7 +46,7 @@ export function EntryContextMenu({
   if (!menu) return null;
 
   const menuWidth = 186;
-  const menuHeight = 152;
+  const menuHeight = 224;
   const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, menu.x));
   const top = Math.max(8, Math.min(window.innerHeight - menuHeight - 8, menu.y));
 
@@ -81,6 +81,30 @@ export function EntryContextMenu({
       >
         <StickyNote className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
         <span>Нотатка</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onAction('set-timer', menu.entry);
+          onClose();
+        }}
+        className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] font-medium text-[#F4F4F5] hover:bg-[#1E2330] transition-colors text-left"
+      >
+        <Timer className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+        <span>Таймер</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onAction('set-stopwatch', menu.entry);
+          onClose();
+        }}
+        className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] font-medium text-[#F4F4F5] hover:bg-[#1E2330] transition-colors text-left"
+      >
+        <Clock className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+        <span>Секундомір</span>
       </button>
       <button
         type="button"

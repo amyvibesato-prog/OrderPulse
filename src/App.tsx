@@ -8,6 +8,8 @@ import { OrdersListPanel } from './components/OrdersListPanel';
 import { ProductivityChart } from './components/ProductivityChart';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { SettingsView } from './components/SettingsView';
+import { StopwatchesView } from './components/StopwatchesView';
+import { TimersView } from './components/TimersView';
 import { TitleBar } from './components/TitleBar';
 import { ToastContainer } from './components/ToastContainer';
 import {
@@ -21,12 +23,18 @@ import type {
   OrderEntryMutation,
   QuickCapturePayload,
   RawOrderFile,
+  StopwatchesWindowPublicState,
+  TimerOrderPrefill,
+  TimersWindowPublicState,
   UpdaterState,
 } from './types/desktopBridge';
 import type {
   AppSettings,
   CountMode,
   ListScope,
+  OrderEntry,
+  OrderStopwatch,
+  OrderTimer,
   PeriodWindow,
   ToastMessage,
   WarningOverridesMap,
@@ -37,12 +45,24 @@ import {
   getReferenceEndDate,
   shiftYearMonth,
 } from './utils/analytics';
-import { parseOrderDayMarkdown } from './utils/ordersParser';
+import { formatOrderCode, parseOrderDayMarkdown } from './utils/ordersParser';
 import {
   loadAppSettings,
   saveAppSettings,
   SETTINGS_STORAGE_KEY,
 } from './utils/settingsStore';
+import {
+  loadStopwatches,
+  saveStopwatches,
+  STOPWATCHES_STORAGE_KEY,
+} from './utils/stopwatchesStore';
+import {
+  loadTimers,
+  loadTimersMuted,
+  playTimerChime,
+  saveTimers,
+  TIMERS_STORAGE_KEY,
+} from './utils/timersStore';
 import {
   applyWarningOverrides,
   loadWarningOverrides,
@@ -71,12 +91,24 @@ function detectCreateFoldersMode(): boolean {
   return params.get('folders') === '1' || window.location.hash === '#folders';
 }
 
+function detectTimersMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('timers') === '1' || window.location.hash === '#timers';
+}
+
+function detectStopwatchesMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('stopwatches') === '1' || window.location.hash === '#stopwatches';
+}
+
 export default function App() {
   const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() =>
     detectWidgetMode()
   );
   const [isCaptureMode] = useState<boolean>(() => detectCaptureMode());
   const [isCreateFoldersMode] = useState<boolean>(() => detectCreateFoldersMode());
+  const [isTimersMode] = useState<boolean>(() => detectTimersMode());
+  const [isStopwatchesMode] = useState<boolean>(() => detectStopwatchesMode());
   const fsAdapterRef = useRef<FileSystemSourceAdapter>(new FileSystemSourceAdapter());
   const nativeAdapterRef = useRef<NativeFsAdapter>(new NativeFsAdapter());
   const desktopApi = getDesktopApi();
@@ -111,6 +143,58 @@ export default function App() {
   const [createFoldersPayload, setCreateFoldersPayload] =
     useState<CreateFoldersPayload | null>(null);
   const [isCreatingFolders, setIsCreatingFolders] = useState<boolean>(false);
+  const [timers, setTimers] = useState<OrderTimer[]>(() => loadTimers());
+  const [timersNow, setTimersNow] = useState<number>(() => Date.now());
+  const [timersWindowState, setTimersWindowState] = useState<TimersWindowPublicState>({
+    visible: false,
+    alwaysOnTop: false,
+  });
+  const [isTimersModalOpen, setIsTimersModalOpen] = useState<boolean>(false);
+  const [prefillTimerOrder, setPrefillTimerOrder] = useState<TimerOrderPrefill | null>(
+    null
+  );
+  const [stopwatches, setStopwatches] = useState<OrderStopwatch[]>(() =>
+    loadStopwatches()
+  );
+  const [stopwatchesNow, setStopwatchesNow] = useState<number>(() => Date.now());
+  const [stopwatchesWindowState, setStopwatchesWindowState] =
+    useState<StopwatchesWindowPublicState>({
+      visible: false,
+      alwaysOnTop: false,
+    });
+  const [isStopwatchesModalOpen, setIsStopwatchesModalOpen] = useState<boolean>(false);
+  const [prefillStopwatchOrder, setPrefillStopwatchOrder] =
+    useState<TimerOrderPrefill | null>(null);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -128,6 +212,36 @@ export default function App() {
 
   useEffect(() => {
     if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
     if (isCaptureMode) {
       void desktopApi.getPendingCapture().then((pending) => {
         if (pending) setCapturePayload(pending);
@@ -140,6 +254,36 @@ export default function App() {
 
   useEffect(() => {
     if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
     if (isCreateFoldersMode) {
       void desktopApi.getPendingCreateFolders().then((pending) => {
         if (pending) setCreateFoldersPayload(pending);
@@ -149,6 +293,96 @@ export default function App() {
       setCreateFoldersPayload(payload);
     });
   }, [desktopApi, isCreateFoldersMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getTimersState().then((state) => {
+      if (mounted && state) setTimersWindowState(state);
+    });
+    const unsubState = desktopApi.onTimersStateChanged((state) => {
+      setTimersWindowState(state);
+    });
+    const unsubSync = desktopApi.onTimersSync(() => {
+      setTimers(loadTimers());
+      setTimersNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isTimersMode) {
+      void desktopApi.getPendingTimerOrder().then((pending) => {
+        if (mounted && pending) setPrefillTimerOrder(pending);
+      });
+      unsubPrefill = desktopApi.onTimersPrefillOrder((order) => {
+        setPrefillTimerOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isTimersMode]);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -190,6 +424,12 @@ export default function App() {
         setWarningOverrides(loadWarningOverrides());
       } else if (e.key === SETTINGS_STORAGE_KEY) {
         setSettings(loadAppSettings());
+      } else if (e.key === TIMERS_STORAGE_KEY) {
+        setTimers(loadTimers());
+        setTimersNow(Date.now());
+      } else if (e.key === STOPWATCHES_STORAGE_KEY) {
+        setStopwatches(loadStopwatches());
+        setStopwatchesNow(Date.now());
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -200,6 +440,404 @@ export default function App() {
     setSettings(next);
     saveAppSettings(next);
   }, []);
+
+  const commitTimers = useCallback(
+    (updater: OrderTimer[] | ((prev: OrderTimer[]) => OrderTimer[])) => {
+      setTimers((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        saveTimers(next);
+        desktopApi?.notifyTimersSync();
+        return next;
+      });
+    },
+    [desktopApi]
+  );
+
+  const hasRunningTimers = useMemo(
+    () => timers.some((t) => t.status === 'running'),
+    [timers]
+  );
+
+  useEffect(() => {
+    if (!hasRunningTimers) return;
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      setTimersNow(now);
+      let newlyCompleted = false;
+      setTimers((prev) => {
+        let changed = false;
+        const next = prev.map((t) => {
+          if (t.status === 'running' && t.endTime !== null && t.endTime <= now) {
+            changed = true;
+            newlyCompleted = true;
+            return {
+              ...t,
+              status: 'completed' as const,
+              remainingMs: 0,
+              endTime: null,
+            };
+          }
+          return t;
+        });
+        if (!changed) return prev;
+        saveTimers(next);
+        desktopApi?.notifyTimersSync();
+        return next;
+      });
+      if (newlyCompleted && !loadTimersMuted()) {
+        // Play chime only in timers window if open, or in main window when timers window is closed
+        if (isTimersMode || !timersWindowState.visible) {
+          playTimerChime();
+        }
+      }
+    }, 250);
+    return () => window.clearInterval(intervalId);
+  }, [hasRunningTimers, desktopApi, isTimersMode, timersWindowState.visible]);
+
+  const handleCreateTimer = useCallback(
+    (durationMs: number, label: string, order?: TimerOrderPrefill | null) => {
+      const now = Date.now();
+      const newTimer: OrderTimer = {
+        id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+        label,
+        durationMs,
+        remainingMs: durationMs,
+        endTime: now + durationMs,
+        status: 'running',
+        createdAt: now,
+        order: order
+          ? {
+              orderId: order.orderId,
+              orderCode: order.orderCode,
+              client: order.client,
+              date: order.date,
+              rawTitle: order.rawTitle,
+            }
+          : undefined,
+      };
+      setTimersNow(now);
+      commitTimers((prev) => [newTimer, ...prev]);
+    },
+    [commitTimers]
+  );
+
+  const handlePauseTimer = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      commitTimers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id || t.status !== 'running') return t;
+          const left = t.endTime !== null ? Math.max(0, t.endTime - now) : t.remainingMs;
+          return {
+            ...t,
+            status: left <= 0 ? 'completed' : 'paused',
+            remainingMs: left,
+            endTime: null,
+          };
+        })
+      );
+    },
+    [commitTimers]
+  );
+
+  const handleResumeTimer = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      setTimersNow(now);
+      commitTimers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id || t.status !== 'paused' || t.remainingMs <= 0) return t;
+          return {
+            ...t,
+            status: 'running',
+            endTime: now + t.remainingMs,
+          };
+        })
+      );
+    },
+    [commitTimers]
+  );
+
+  const handleResetTimer = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      setTimersNow(now);
+      commitTimers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id) return t;
+          return {
+            ...t,
+            status: 'running',
+            remainingMs: t.durationMs,
+            endTime: now + t.durationMs,
+          };
+        })
+      );
+    },
+    [commitTimers]
+  );
+
+  const handleAddTimerTime = useCallback(
+    (id: string, addMs: number) => {
+      const now = Date.now();
+      setTimersNow(now);
+      commitTimers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id) return t;
+          if (t.status === 'running' && t.endTime !== null) {
+            return {
+              ...t,
+              durationMs: t.durationMs + addMs,
+              endTime: t.endTime + addMs,
+            };
+          }
+          if (t.status === 'completed') {
+            return {
+              ...t,
+              status: 'running',
+              durationMs: Math.max(t.durationMs, addMs),
+              remainingMs: addMs,
+              endTime: now + addMs,
+            };
+          }
+          return {
+            ...t,
+            durationMs: t.durationMs + addMs,
+            remainingMs: t.remainingMs + addMs,
+          };
+        })
+      );
+    },
+    [commitTimers]
+  );
+
+  const handleDeleteTimer = useCallback(
+    (id: string) => {
+      commitTimers((prev) => prev.filter((t) => t.id !== id));
+    },
+    [commitTimers]
+  );
+
+  const handleOpenTimers = useCallback(() => {
+    if (desktopApi) {
+      desktopApi.openTimersWindow(null);
+      return;
+    }
+    setIsTimersModalOpen(true);
+  }, [desktopApi]);
+
+  const handleOpenOrderTimer = useCallback(
+    (entry: OrderEntry) => {
+      const prefill: TimerOrderPrefill = {
+        orderId: entry.id,
+        orderCode: formatOrderCode(entry),
+        client: entry.client,
+        date: entry.date,
+        rawTitle: entry.rawTitle,
+      };
+      if (desktopApi) {
+        desktopApi.openTimersWindow(prefill);
+        return;
+      }
+      setPrefillTimerOrder(prefill);
+      setIsTimersModalOpen(true);
+    },
+    [desktopApi]
+  );
+
+  const handleToggleTimersAlwaysOnTop = useCallback(() => {
+    if (desktopApi) {
+      void desktopApi.setTimersAlwaysOnTop(!timersWindowState.alwaysOnTop);
+    }
+  }, [desktopApi, timersWindowState.alwaysOnTop]);
+
+  const activeTimersCount = useMemo(
+    () => timers.filter((t) => t.status === 'running').length,
+    [timers]
+  );
+
+  const hasCompletedTimers = useMemo(
+    () => timers.some((t) => t.status === 'completed'),
+    [timers]
+  );
+
+  const commitStopwatches = useCallback(
+    (updater: OrderStopwatch[] | ((prev: OrderStopwatch[]) => OrderStopwatch[])) => {
+      setStopwatches((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        saveStopwatches(next);
+        desktopApi?.notifyStopwatchesSync();
+        return next;
+      });
+    },
+    [desktopApi]
+  );
+
+  const hasRunningStopwatches = useMemo(
+    () => stopwatches.some((s) => s.status === 'running'),
+    [stopwatches]
+  );
+
+  useEffect(() => {
+    if (!hasRunningStopwatches) return;
+    const intervalId = window.setInterval(() => {
+      setStopwatchesNow(Date.now());
+    }, 250);
+    return () => window.clearInterval(intervalId);
+  }, [hasRunningStopwatches]);
+
+  const handleStartStopwatch = useCallback(
+    (label: string, order?: TimerOrderPrefill | null) => {
+      const now = Date.now();
+      const newSw: OrderStopwatch = {
+        id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+        label,
+        elapsedMs: 0,
+        startedAt: now,
+        status: 'running',
+        createdAt: now,
+        completedAt: null,
+        order: order
+          ? {
+              orderId: order.orderId,
+              orderCode: order.orderCode,
+              client: order.client,
+              date: order.date,
+              rawTitle: order.rawTitle,
+            }
+          : undefined,
+      };
+      setStopwatchesNow(now);
+      commitStopwatches((prev) => [newSw, ...prev]);
+    },
+    [commitStopwatches]
+  );
+
+  const handlePauseStopwatch = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      commitStopwatches((prev) =>
+        prev.map((s) => {
+          if (s.id !== id || s.status !== 'running') return s;
+          const total =
+            s.startedAt !== null ? s.elapsedMs + Math.max(0, now - s.startedAt) : s.elapsedMs;
+          return {
+            ...s,
+            status: 'paused',
+            elapsedMs: total,
+            startedAt: null,
+          };
+        })
+      );
+    },
+    [commitStopwatches]
+  );
+
+  const handleResumeStopwatch = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      setStopwatchesNow(now);
+      commitStopwatches((prev) =>
+        prev.map((s) => {
+          if (s.id !== id || s.status === 'running') return s;
+          return {
+            ...s,
+            status: 'running',
+            startedAt: now,
+            completedAt: null,
+          };
+        })
+      );
+    },
+    [commitStopwatches]
+  );
+
+  const handleCompleteStopwatch = useCallback(
+    (id: string) => {
+      const now = Date.now();
+      setStopwatchesNow(now);
+      commitStopwatches((prev) =>
+        prev.map((s) => {
+          if (s.id !== id) return s;
+          const total =
+            s.status === 'running' && s.startedAt !== null
+              ? s.elapsedMs + Math.max(0, now - s.startedAt)
+              : s.elapsedMs;
+          return {
+            ...s,
+            status: 'completed',
+            elapsedMs: total,
+            startedAt: null,
+            completedAt: now,
+          };
+        })
+      );
+    },
+    [commitStopwatches]
+  );
+
+  const handleResetStopwatch = useCallback(
+    (id: string) => {
+      commitStopwatches((prev) =>
+        prev.map((s) => {
+          if (s.id !== id) return s;
+          return {
+            ...s,
+            status: 'paused',
+            elapsedMs: 0,
+            startedAt: null,
+            completedAt: null,
+          };
+        })
+      );
+    },
+    [commitStopwatches]
+  );
+
+  const handleDeleteStopwatch = useCallback(
+    (id: string) => {
+      commitStopwatches((prev) => prev.filter((s) => s.id !== id));
+    },
+    [commitStopwatches]
+  );
+
+  const handleOpenStopwatches = useCallback(() => {
+    if (desktopApi) {
+      desktopApi.openStopwatchesWindow(null);
+      return;
+    }
+    setIsStopwatchesModalOpen(true);
+  }, [desktopApi]);
+
+  const handleOpenOrderStopwatch = useCallback(
+    (entry: OrderEntry) => {
+      const prefill: TimerOrderPrefill = {
+        orderId: entry.id,
+        orderCode: formatOrderCode(entry),
+        client: entry.client,
+        date: entry.date,
+        rawTitle: entry.rawTitle,
+      };
+      if (desktopApi) {
+        desktopApi.openStopwatchesWindow(prefill);
+        return;
+      }
+      setPrefillStopwatchOrder(prefill);
+      setIsStopwatchesModalOpen(true);
+    },
+    [desktopApi]
+  );
+
+  const handleToggleStopwatchesAlwaysOnTop = useCallback(() => {
+    if (desktopApi) {
+      void desktopApi.setStopwatchesAlwaysOnTop(!stopwatchesWindowState.alwaysOnTop);
+    }
+  }, [desktopApi, stopwatchesWindowState.alwaysOnTop]);
+
+  const activeStopwatchesCount = useMemo(
+    () => stopwatches.filter((s) => s.status === 'running').length,
+    [stopwatches]
+  );
 
   const addToast = useCallback((text: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -315,7 +953,111 @@ export default function App() {
           openAfterCreate
         );
         if (res.ok) {
-          if (isCreateFoldersMode) {
+          if (isStopwatchesMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <StopwatchesView
+          standalone
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => desktopApi?.closeStopwatchesWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isTimersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <TimersView
+          standalone
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => desktopApi?.closeTimersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isStopwatchesMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <StopwatchesView
+          standalone
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => desktopApi?.closeStopwatchesWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isTimersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <TimersView
+          standalone
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => desktopApi?.closeTimersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isCreateFoldersMode) {
             desktopApi.closeCreateFoldersWindow();
             return;
           }
@@ -371,6 +1113,36 @@ export default function App() {
       setIsLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    let mounted = true;
+    void desktopApi.getStopwatchesState().then((state) => {
+      if (mounted && state) setStopwatchesWindowState(state);
+    });
+    const unsubState = desktopApi.onStopwatchesStateChanged((state) => {
+      setStopwatchesWindowState(state);
+    });
+    const unsubSync = desktopApi.onStopwatchesSync(() => {
+      setStopwatches(loadStopwatches());
+      setStopwatchesNow(Date.now());
+    });
+    let unsubPrefill: (() => void) | undefined;
+    if (isStopwatchesMode) {
+      void desktopApi.getPendingStopwatchOrder().then((pending) => {
+        if (mounted && pending) setPrefillStopwatchOrder(pending);
+      });
+      unsubPrefill = desktopApi.onStopwatchesPrefillOrder((order) => {
+        setPrefillStopwatchOrder(order);
+      });
+    }
+    return () => {
+      mounted = false;
+      unsubState();
+      unsubSync();
+      unsubPrefill?.();
+    };
+  }, [desktopApi, isStopwatchesMode]);
 
   useEffect(() => {
     if (!desktopApi) return;
@@ -599,6 +1371,17 @@ export default function App() {
     return analytics.buckets.find((b) => b.key === selectedBucketKey) ?? null;
   }, [analytics.buckets, selectedBucketKey]);
 
+  const recentOrdersForTimers = useMemo(() => {
+    const list: OrderEntry[] = [];
+    for (const day of resolvedDays) {
+      for (const order of day.orders) {
+        list.push(order);
+        if (list.length >= 60) return list;
+      }
+    }
+    return list;
+  }, [resolvedDays]);
+
   const handleSelectBucket = useCallback((key: string | null) => {
     setSelectedBucketKey(key);
     if (key !== null) {
@@ -680,6 +1463,162 @@ export default function App() {
     setIsWidgetMode(false);
   }, []);
 
+  if (isStopwatchesMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <StopwatchesView
+          standalone
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => desktopApi?.closeStopwatchesWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isTimersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <TimersView
+          standalone
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => desktopApi?.closeTimersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isStopwatchesMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <StopwatchesView
+          standalone
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => desktopApi?.closeStopwatchesWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isTimersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <TimersView
+          standalone
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => desktopApi?.closeTimersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isStopwatchesMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <StopwatchesView
+          standalone
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => desktopApi?.closeStopwatchesWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
+  if (isTimersMode) {
+    return (
+      <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
+        <TimersView
+          standalone
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => desktopApi?.closeTimersWindow()}
+        />
+        <ToastContainer toasts={toasts} />
+      </div>
+    );
+  }
+
   if (isCreateFoldersMode) {
     return (
       <div className="h-screen w-screen bg-[#0E1014] text-[#F4F4F5] overflow-hidden">
@@ -742,6 +1681,11 @@ export default function App() {
     <div className="min-h-screen lg:h-screen bg-[#050505] text-[#F4F4F5] flex flex-col lg:overflow-hidden">
       <TitleBar
         onOpenWidget={handleOpenWidget}
+        onOpenTimers={handleOpenTimers}
+        activeTimersCount={activeTimersCount}
+        hasCompletedTimers={hasCompletedTimers}
+        onOpenStopwatches={handleOpenStopwatches}
+        activeStopwatchesCount={activeStopwatchesCount}
         updaterState={updaterState}
         onOpenUpdater={() => setIsSettingsOpen(true)}
       />
@@ -852,12 +1796,18 @@ export default function App() {
               showDefectsOnly={showDefectsOnly}
               timeFormat={settings.timeFormat}
               isLoading={isLoading}
+              timers={timers}
+              timersNow={timersNow}
+              stopwatches={stopwatches}
+              stopwatchesNow={stopwatchesNow}
               onScopeChange={handleScopeChange}
               onClearBucket={() => setSelectedBucketKey(null)}
               onSetShowDefectsOnly={setShowDefectsOnly}
               onPickFolder={handlePickFolder}
               onOpenPath={desktopApi ? handleOpenNetworkPath : undefined}
               onMutateEntry={handleMutateOrderEntry}
+              onOpenOrderTimer={handleOpenOrderTimer}
+              onOpenOrderStopwatch={handleOpenOrderStopwatch}
               onCopySuccess={addToast}
             />
           </div>
@@ -883,6 +1833,52 @@ export default function App() {
         onConfirm={handleConfirmCreateFolders}
         onClose={() => setCreateFoldersPayload(null)}
       />
+
+      {isStopwatchesModalOpen && (
+        <StopwatchesView
+          stopwatches={stopwatches}
+          now={stopwatchesNow}
+          alwaysOnTop={stopwatchesWindowState.alwaysOnTop}
+          prefillOrder={prefillStopwatchOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillStopwatchOrder(null)}
+          onToggleAlwaysOnTop={
+            desktopApi ? handleToggleStopwatchesAlwaysOnTop : undefined
+          }
+          onStartStopwatch={handleStartStopwatch}
+          onPauseStopwatch={handlePauseStopwatch}
+          onResumeStopwatch={handleResumeStopwatch}
+          onCompleteStopwatch={handleCompleteStopwatch}
+          onResetStopwatch={handleResetStopwatch}
+          onDeleteStopwatch={handleDeleteStopwatch}
+          onClose={() => {
+            setIsStopwatchesModalOpen(false);
+            setPrefillStopwatchOrder(null);
+          }}
+        />
+      )}
+
+      {isTimersModalOpen && (
+        <TimersView
+          timers={timers}
+          now={timersNow}
+          alwaysOnTop={timersWindowState.alwaysOnTop}
+          prefillOrder={prefillTimerOrder}
+          recentOrders={recentOrdersForTimers}
+          onClearPrefillOrder={() => setPrefillTimerOrder(null)}
+          onToggleAlwaysOnTop={desktopApi ? handleToggleTimersAlwaysOnTop : undefined}
+          onCreateTimer={handleCreateTimer}
+          onPauseTimer={handlePauseTimer}
+          onResumeTimer={handleResumeTimer}
+          onResetTimer={handleResetTimer}
+          onAddTime={handleAddTimerTime}
+          onDeleteTimer={handleDeleteTimer}
+          onClose={() => {
+            setIsTimersModalOpen(false);
+            setPrefillTimerOrder(null);
+          }}
+        />
+      )}
 
       <ToastContainer toasts={toasts} />
     </div>

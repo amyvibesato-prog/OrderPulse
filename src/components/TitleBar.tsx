@@ -1,4 +1,4 @@
-import { Download, Minus, PictureInPicture2, Square, X } from 'lucide-react';
+import { Clock, Download, Minus, PictureInPicture2, Square, Timer, X } from 'lucide-react';
 import type { UpdaterState } from '../types/desktopBridge';
 
 interface ElectronWindowApi {
@@ -13,12 +13,22 @@ interface ElectronAwareWindow extends Window {
 
 interface TitleBarProps {
   onOpenWidget?: () => void;
+  onOpenTimers?: () => void;
+  activeTimersCount?: number;
+  hasCompletedTimers?: boolean;
+  onOpenStopwatches?: () => void;
+  activeStopwatchesCount?: number;
   updaterState?: UpdaterState | null;
   onOpenUpdater?: () => void;
 }
 
 export function TitleBar({
   onOpenWidget,
+  onOpenTimers,
+  activeTimersCount = 0,
+  hasCompletedTimers = false,
+  onOpenStopwatches,
+  activeStopwatchesCount = 0,
   updaterState,
   onOpenUpdater,
 }: TitleBarProps) {
@@ -47,7 +57,7 @@ export function TitleBar({
           OrderPulse
         </span>
         <span className="text-[11px] font-mono-tabular text-[#6B7280] whitespace-nowrap">
-          1.9.3v
+          1.10.0v
         </span>
 
         {onOpenWidget && (
@@ -59,6 +69,53 @@ export function TitleBar({
           >
             <PictureInPicture2 className="w-3 h-3 text-[#06B6D4]" strokeWidth={1.8} />
             <span>Віджет</span>
+          </button>
+        )}
+
+        {onOpenTimers && (
+          <button
+            type="button"
+            onClick={onOpenTimers}
+            title="Відкрити вікно таймерів"
+            className={`app-region-no-drag inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium border transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4] ${
+              hasCompletedTimers
+                ? 'bg-[rgba(245,158,11,0.14)] border-[rgba(245,158,11,0.4)] text-[#FBBF24]'
+                : activeTimersCount > 0
+                  ? 'bg-[rgba(6,182,212,0.12)] border-[rgba(6,182,212,0.32)] text-[#F4F4F5]'
+                  : 'text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] border-transparent hover:border-[#1E212B]'
+            }`}
+          >
+            <Timer
+              className={`w-3 h-3 ${hasCompletedTimers ? 'text-[#FBBF24]' : 'text-[#06B6D4]'}`}
+              strokeWidth={1.8}
+            />
+            <span>Таймери</span>
+            {activeTimersCount > 0 && (
+              <span className="font-mono-tabular text-[10px] px-1 rounded bg-[#050505]/70 text-[#06B6D4]">
+                {activeTimersCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {onOpenStopwatches && (
+          <button
+            type="button"
+            onClick={onOpenStopwatches}
+            title="Відкрити вікно секундомірів"
+            className={`app-region-no-drag inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium border transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] ${
+              activeStopwatchesCount > 0
+                ? 'bg-[rgba(16,185,129,0.12)] border-[rgba(16,185,129,0.35)] text-[#F4F4F5]'
+                : 'text-[#8E95A5] hover:text-[#F4F4F5] hover:bg-[#151820] border-transparent hover:border-[#1E212B]'
+            }`}
+          >
+            <Clock className="w-3 h-3 text-[#10B981]" strokeWidth={1.8} />
+            <span>Секундоміри</span>
+            {activeStopwatchesCount > 0 && (
+              <span className="font-mono-tabular text-[10px] px-1 rounded bg-[#050505]/70 text-[#10B981]">
+                {activeStopwatchesCount}
+              </span>
+            )}
           </button>
         )}
 

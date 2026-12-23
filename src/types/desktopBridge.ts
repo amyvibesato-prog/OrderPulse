@@ -14,6 +14,24 @@ export interface WidgetPublicState {
   locked: boolean;
 }
 
+export interface TimersWindowPublicState {
+  visible: boolean;
+  alwaysOnTop: boolean;
+}
+
+export interface StopwatchesWindowPublicState {
+  visible: boolean;
+  alwaysOnTop: boolean;
+}
+
+export interface TimerOrderPrefill {
+  orderId: string;
+  orderCode: string;
+  client: string;
+  date: string;
+  rawTitle: string;
+}
+
 export interface OpenPathResult {
   ok: boolean;
   error?: string;
@@ -183,4 +201,34 @@ export interface OrderPulseDesktopApi {
   onCreateFoldersTriggered: (
     callback: (payload: CreateFoldersPayload) => void
   ) => () => void;
+
+  getTimersState: () => Promise<TimersWindowPublicState>;
+  openTimersWindow: (prefillOrder?: TimerOrderPrefill | null) => void;
+  closeTimersWindow: () => void;
+  setTimersAlwaysOnTop: (alwaysOnTop: boolean) => Promise<TimersWindowPublicState>;
+  getPendingTimerOrder: () => Promise<TimerOrderPrefill | null>;
+  notifyTimersSync: () => void;
+  onTimersStateChanged: (
+    callback: (state: TimersWindowPublicState) => void
+  ) => () => void;
+  onTimersPrefillOrder: (
+    callback: (order: TimerOrderPrefill) => void
+  ) => () => void;
+  onTimersSync: (callback: () => void) => () => void;
+
+  getStopwatchesState: () => Promise<StopwatchesWindowPublicState>;
+  openStopwatchesWindow: (prefillOrder?: TimerOrderPrefill | null) => void;
+  closeStopwatchesWindow: () => void;
+  setStopwatchesAlwaysOnTop: (
+    alwaysOnTop: boolean
+  ) => Promise<StopwatchesWindowPublicState>;
+  getPendingStopwatchOrder: () => Promise<TimerOrderPrefill | null>;
+  notifyStopwatchesSync: () => void;
+  onStopwatchesStateChanged: (
+    callback: (state: StopwatchesWindowPublicState) => void
+  ) => () => void;
+  onStopwatchesPrefillOrder: (
+    callback: (order: TimerOrderPrefill) => void
+  ) => () => void;
+  onStopwatchesSync: (callback: () => void) => () => void;
 }

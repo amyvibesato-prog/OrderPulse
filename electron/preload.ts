@@ -6,6 +6,9 @@ import type {
   OrderEntryMutation,
   OrderPulseDesktopApi,
   QuickCapturePayload,
+  StopwatchesWindowPublicState,
+  TimerOrderPrefill,
+  TimersWindowPublicState,
   UpdaterState,
   WidgetPublicState,
 } from '../src/types/desktopBridge';
@@ -127,6 +130,98 @@ const electronAPI: OrderPulseDesktopApi = {
     ipcRenderer.on('automation:create-folders', listener);
     return () => {
       ipcRenderer.removeListener('automation:create-folders', listener);
+    };
+  },
+
+  getTimersState: () => ipcRenderer.invoke('timers:get-state'),
+  openTimersWindow: (prefillOrder?: TimerOrderPrefill | null) => {
+    ipcRenderer.send('timers:open', prefillOrder ?? null);
+  },
+  closeTimersWindow: () => {
+    ipcRenderer.send('timers:close');
+  },
+  setTimersAlwaysOnTop: (alwaysOnTop: boolean) =>
+    ipcRenderer.invoke('timers:set-always-on-top', alwaysOnTop),
+  getPendingTimerOrder: () => ipcRenderer.invoke('timers:get-pending-order'),
+  notifyTimersSync: () => {
+    ipcRenderer.send('timers:notify-sync');
+  },
+  onTimersStateChanged: (callback: (state: TimersWindowPublicState) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      state: TimersWindowPublicState
+    ) => {
+      callback(state);
+    };
+    ipcRenderer.on('timers:state-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('timers:state-changed', listener);
+    };
+  },
+  onTimersPrefillOrder: (callback: (order: TimerOrderPrefill) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      order: TimerOrderPrefill
+    ) => {
+      callback(order);
+    };
+    ipcRenderer.on('timers:prefill-order', listener);
+    return () => {
+      ipcRenderer.removeListener('timers:prefill-order', listener);
+    };
+  },
+  onTimersSync: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('timers:sync', listener);
+    return () => {
+      ipcRenderer.removeListener('timers:sync', listener);
+    };
+  },
+
+  getStopwatchesState: () => ipcRenderer.invoke('stopwatches:get-state'),
+  openStopwatchesWindow: (prefillOrder?: TimerOrderPrefill | null) => {
+    ipcRenderer.send('stopwatches:open', prefillOrder ?? null);
+  },
+  closeStopwatchesWindow: () => {
+    ipcRenderer.send('stopwatches:close');
+  },
+  setStopwatchesAlwaysOnTop: (alwaysOnTop: boolean) =>
+    ipcRenderer.invoke('stopwatches:set-always-on-top', alwaysOnTop),
+  getPendingStopwatchOrder: () => ipcRenderer.invoke('stopwatches:get-pending-order'),
+  notifyStopwatchesSync: () => {
+    ipcRenderer.send('stopwatches:notify-sync');
+  },
+  onStopwatchesStateChanged: (
+    callback: (state: StopwatchesWindowPublicState) => void
+  ) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      state: StopwatchesWindowPublicState
+    ) => {
+      callback(state);
+    };
+    ipcRenderer.on('stopwatches:state-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('stopwatches:state-changed', listener);
+    };
+  },
+  onStopwatchesPrefillOrder: (callback: (order: TimerOrderPrefill) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      order: TimerOrderPrefill
+    ) => {
+      callback(order);
+    };
+    ipcRenderer.on('stopwatches:prefill-order', listener);
+    return () => {
+      ipcRenderer.removeListener('stopwatches:prefill-order', listener);
+    };
+  },
+  onStopwatchesSync: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('stopwatches:sync', listener);
+    return () => {
+      ipcRenderer.removeListener('stopwatches:sync', listener);
     };
   },
 };

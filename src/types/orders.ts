@@ -128,3 +128,37 @@ export interface ToastMessage {
   id: string;
   text: string;
 }
+
+export interface OrderTimerAttachment {
+  orderId: string;
+  orderCode: string;
+  client: string;
+  date: string;
+  rawTitle: string;
+}
+
+export type OrderTimerStatus = 'running' | 'paused' | 'completed';
+
+export interface OrderTimer {
+  id: string;
+  label: string;
+  durationMs: number;
+  remainingMs: number;
+  endTime: number | null;
+  status: OrderTimerStatus;
+  createdAt: number;
+  order?: OrderTimerAttachment;
+}
+
+export type OrderStopwatchStatus = 'running' | 'paused' | 'completed';
+
+export interface OrderStopwatch {
+  id: string;
+  label: string;
+  elapsedMs: number;
+  startedAt: number | null;
+  status: OrderStopwatchStatus;
+  createdAt: number;
+  completedAt: number | null;
+  order?: OrderTimerAttachment;
+}
