@@ -89,6 +89,7 @@ export interface AppSettings {
   showDefectsChart: boolean;
   showAmountChart: boolean;
   promptAmountOnCapture: boolean;
+  promptCheckPathOnCapture: boolean;
 }
 
 export interface ChartBucket {

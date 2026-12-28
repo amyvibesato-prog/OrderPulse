@@ -1906,6 +1906,10 @@ function registerIpcHandlers(): void {
     resizeFloatingWindowHeight(captureWindow, requestedHeight, CAPTURE_MIN_HEIGHT);
   });
 
+  ipcMain.handle('automation:get-selected-explorer-folder', async () => {
+    return getSelectedExplorerFolderPath();
+  });
+
   ipcMain.handle('automation:get-pending-create-folders', () => {
     return pendingCreateFoldersPayload;
   });

@@ -184,6 +184,7 @@ export interface OrderPulseDesktopApi {
   getPendingCapture: () => Promise<QuickCapturePayload | null>;
   closeCaptureWindow: () => void;
   resizeCaptureWindow: (height: number) => void;
+  getSelectedExplorerFolder: () => Promise<string | null>;
   onQuickCaptureTriggered: (
     callback: (payload: QuickCapturePayload) => void
   ) => () => void;

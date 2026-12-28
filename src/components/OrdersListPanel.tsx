@@ -872,9 +872,23 @@ export function OrdersListPanel({
                               </span>
                             )}
 
-                            {entry.networkPath && (
+                            {(entry.networkPath || entry.extraPath) && (
                               <div className="flex items-center gap-0.5 shrink-0">
-                                {onOpenPath && (
+                                {entry.extraPath && onOpenPath && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenPath(entry.extraPath!);
+                                    }}
+                                    title={`Відкрити шлях перевірки: ${entry.extraPath}`}
+                                    aria-label="Відкрити шлях перевірки в Провіднику"
+                                    className="p-1 rounded text-[#A78BFA] hover:text-[#C4B5FD] hover:bg-[#A78BFA]/15 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]"
+                                  >
+                                    <FolderOpen className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {entry.networkPath && onOpenPath && (
                                   <button
                                     type="button"
                                     onClick={() => onOpenPath(entry.networkPath!)}
@@ -885,21 +899,23 @@ export function OrdersListPanel({
                                     <FolderOpen className="w-3.5 h-3.5" />
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleCopyPath(entry.id, entry.networkPath!)
-                                  }
-                                  title="Копіювати мережевий шлях"
-                                  aria-label="Копіювати мережевий шлях"
-                                  className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
-                                >
-                                  {isCopied ? (
-                                    <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
+                                {entry.networkPath && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCopyPath(entry.id, entry.networkPath!)
+                                    }
+                                    title="Копіювати мережевий шлях"
+                                    aria-label="Копіювати мережевий шлях"
+                                    className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06B6D4]"
+                                  >
+                                    {isCopied ? (
+                                      <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -919,6 +935,9 @@ export function OrdersListPanel({
                       Boolean(item.note || item.extraPath)
                     );
                     const hasGroupNotes = groupNoteEntries.length > 0;
+                    const groupExtraPath =
+                      row.entries.find((item) => Boolean(item.extraPath))?.extraPath ??
+                      null;
                     const groupTimerEntry = row.entries.find((item) =>
                       timersByOrderId.has(item.id)
                     );
@@ -1091,9 +1110,23 @@ export function OrdersListPanel({
                             </span>
                           )}
 
-                          {row.networkPath && (
+                          {(row.networkPath || groupExtraPath) && (
                             <div className="flex items-center gap-0.5 shrink-0">
-                              {onOpenPath && (
+                              {groupExtraPath && onOpenPath && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenPath(groupExtraPath);
+                                  }}
+                                  title={`Відкрити шлях перевірки: ${groupExtraPath}`}
+                                  aria-label="Відкрити шлях перевірки в Провіднику"
+                                  className="p-1 rounded text-[#A78BFA] hover:text-[#C4B5FD] hover:bg-[#A78BFA]/15 transition-colors shrink-0"
+                                >
+                                  <FolderOpen className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {row.networkPath && onOpenPath && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1107,22 +1140,24 @@ export function OrdersListPanel({
                                   <FolderOpen className="w-3.5 h-3.5" />
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCopyPath(row.key, row.networkPath!);
-                                }}
-                                title="Копіювати мережевий шлях"
-                                aria-label="Копіювати мережевий шлях"
-                                className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0"
-                              >
-                                {isGroupCopied ? (
-                                  <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                              {row.networkPath && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCopyPath(row.key, row.networkPath!);
+                                  }}
+                                  title="Копіювати мережевий шлях"
+                                  aria-label="Копіювати мережевий шлях"
+                                  className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#151820] transition-colors shrink-0"
+                                >
+                                  {isGroupCopied ? (
+                                    <Check className="w-3.5 h-3.5 text-[#06B6D4]" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1253,9 +1288,23 @@ export function OrdersListPanel({
                                         {formatTimeDisplay(sub.time, timeFormat)}
                                       </span>
                                     )}
-                                    {sub.networkPath && (
+                                    {(sub.networkPath || sub.extraPath) && (
                                       <div className="flex items-center gap-0.5 shrink-0">
-                                        {onOpenPath && (
+                                        {sub.extraPath && onOpenPath && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              onOpenPath(sub.extraPath!);
+                                            }}
+                                            title={`Відкрити шлях перевірки: ${sub.extraPath}`}
+                                            aria-label="Відкрити шлях перевірки в Провіднику"
+                                            className="p-0.5 rounded text-[#A78BFA] hover:text-[#C4B5FD] hover:bg-[#A78BFA]/15 transition-colors shrink-0"
+                                          >
+                                            <FolderOpen className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                        {sub.networkPath && onOpenPath && (
                                           <button
                                             type="button"
                                             onClick={() => onOpenPath(sub.networkPath!)}
@@ -1266,21 +1315,23 @@ export function OrdersListPanel({
                                             <FolderOpen className="w-3 h-3" />
                                           </button>
                                         )}
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleCopyPath(sub.id, sub.networkPath!)
-                                          }
-                                          title="Копіювати мережевий шлях"
-                                          aria-label="Копіювати мережевий шлях"
-                                          className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
-                                        >
-                                          {isSubCopied ? (
-                                            <Check className="w-3 h-3 text-[#06B6D4]" />
-                                          ) : (
-                                            <Copy className="w-3 h-3" />
-                                          )}
-                                        </button>
+                                        {sub.networkPath && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleCopyPath(sub.id, sub.networkPath!)
+                                            }
+                                            title="Копіювати мережевий шлях"
+                                            aria-label="Копіювати мережевий шлях"
+                                            className="p-0.5 rounded text-[#6B7280] hover:text-[#06B6D4] transition-colors shrink-0"
+                                          >
+                                            {isSubCopied ? (
+                                              <Check className="w-3 h-3 text-[#06B6D4]" />
+                                            ) : (
+                                              <Copy className="w-3 h-3" />
+                                            )}
+                                          </button>
+                                        )}
                                       </div>
                                     )}
                                   </div>

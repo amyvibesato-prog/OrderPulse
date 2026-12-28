@@ -72,10 +72,15 @@ export function buildCapturedOrderBlocks(
   folderPath: string,
   modTime: string,
   numbers: string[],
-  amountsByIndex?: (number | null)[]
+  amountsByIndex?: (number | null)[],
+  extraPath?: string | null
 ): string {
   const items = buildCapturedOrderEntries(folderPath, modTime, numbers);
   const blocks: string[] = [];
+  const cleanedExtraPath =
+    typeof extraPath === 'string' && extraPath.trim().length > 0
+      ? extraPath.trim().replace(/[\\/]+$/, '')
+      : null;
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
@@ -83,6 +88,9 @@ export function buildCapturedOrderBlocks(
     const lines = [`##### ${item.headingTitle}`, item.folderPath];
     if (typeof amt === 'number' && Number.isFinite(amt) && amt >= 0) {
       lines.push(formatAmountForMarkdown(amt));
+    }
+    if (cleanedExtraPath) {
+      lines.push(formatExtraPathForMarkdown(cleanedExtraPath));
     }
     blocks.push(lines.join('\n'));
   }

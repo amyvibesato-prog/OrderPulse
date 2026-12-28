@@ -92,6 +92,8 @@ const electronAPI: OrderPulseDesktopApi = {
   resizeCaptureWindow: (height: number) => {
     ipcRenderer.send('automation:resize-capture-window', height);
   },
+  getSelectedExplorerFolder: () =>
+    ipcRenderer.invoke('automation:get-selected-explorer-folder'),
   onQuickCaptureTriggered: (callback: (payload: QuickCapturePayload) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: QuickCapturePayload) => {
       callback(payload);

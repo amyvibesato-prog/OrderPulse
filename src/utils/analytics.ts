@@ -38,6 +38,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   showDefectsChart: true,
   showAmountChart: true,
   promptAmountOnCapture: true,
+  promptCheckPathOnCapture: true,
 };
 
 const UK_MONTHS_NOMINATIVE = [

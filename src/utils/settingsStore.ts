@@ -55,6 +55,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showDefectsChart: true,
   showAmountChart: true,
   promptAmountOnCapture: true,
+  promptCheckPathOnCapture: true,
 };
 
 function sanitizeHeaderList(value: unknown, fallback: string[]): string[] {
@@ -204,6 +205,10 @@ export function loadAppSettings(): AppSettings {
         typeof parsed.promptAmountOnCapture === 'boolean'
           ? parsed.promptAmountOnCapture
           : DEFAULT_APP_SETTINGS.promptAmountOnCapture,
+      promptCheckPathOnCapture:
+        typeof parsed.promptCheckPathOnCapture === 'boolean'
+          ? parsed.promptCheckPathOnCapture
+          : DEFAULT_APP_SETTINGS.promptCheckPathOnCapture,
     };
   } catch {
     return buildDefaults();

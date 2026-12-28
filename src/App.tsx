@@ -1763,6 +1763,10 @@ export default function App() {
           payload={capturePayload}
           isSubmitting={isCapturing}
           promptAmountOnCapture={settings.promptAmountOnCapture}
+          promptCheckPathOnCapture={settings.promptCheckPathOnCapture}
+          onGetSelectedExplorerFolder={
+            desktopApi ? () => desktopApi.getSelectedExplorerFolder() : undefined
+          }
           onConfirm={handleConfirmQuickCapture}
           onClose={() => desktopApi?.closeCaptureWindow()}
           onResizeWindow={
@@ -1929,6 +1933,10 @@ export default function App() {
         payload={capturePayload}
         isSubmitting={isCapturing}
         promptAmountOnCapture={settings.promptAmountOnCapture}
+        promptCheckPathOnCapture={settings.promptCheckPathOnCapture}
+        onGetSelectedExplorerFolder={
+          desktopApi ? () => desktopApi.getSelectedExplorerFolder() : undefined
+        }
         onConfirm={handleConfirmQuickCapture}
         onClose={() => setCapturePayload(null)}
       />
